@@ -6,7 +6,7 @@ This is the **second** of two composable skills. It consumes the design-spec tab
 
 ## What it does
 
-- **Preflight** the infra gates (env up, data shape, inspection tooling, build current, auth) before rebuilding. In practice ~90% of verify time goes here, not to the design diff.
+- **Preflight** the infra gates (env up, data shape, inspection tooling, build current, auth) before rebuilding. In practice most verify time goes here, not to the design diff.
 - **Capture full-res** (web dpr ≥ 2 / mobile `scale: 1.0`) — blurry capture is the #1 reason drift slips through.
 - **Numeric pass** — read the *actually rendered* values with a bundled reader and compare to the spec:
   - **Web:** `getComputedStyle` + `getBoundingClientRect` → [`scripts/web-style-read.js`](scripts/web-style-read.js), [`references/verify-web.md`](references/verify-web.md)

@@ -45,7 +45,7 @@ Runnable readers ship with this skill — [`scripts/`](scripts/). Don't re-deriv
 
 ### B0. Preflight (clear these FIRST)
 
-**In practice ~90% of verify time goes to infrastructure gates, not the design diff.** Discovering a gate *after* a 15–20 minute native build is the dominant failure mode. Clear all five before you build or rebuild anything:
+**In practice most verify time goes to infrastructure gates, not the design diff** — often the large majority of it. Discovering a gate *after* a 15–20 minute native build is the dominant failure mode. Clear all five before you build or rebuild anything:
 
 - **Environment up?** Is the backend/API the screen needs actually reachable? A failed login or an empty data screen is usually a down environment, not a code bug — don't burn a rebuild fighting it. Read the error literally: an auth error naming a bad URL is infrastructure, not a bad credential.
 - **Test-data shape right?** Does the account/fixture expose what the screen needs? A component that only renders when `items.length > 1` **verifies nothing** on a single-item account — you will measure an empty screen and report a pass. Confirm the data shape before building.

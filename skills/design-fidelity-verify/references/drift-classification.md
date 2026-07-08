@@ -110,10 +110,14 @@ Then [`../scripts/token-drift-diff.js`](../scripts/token-drift-diff.js) compares
 | Outcome | Meaning | Exit |
 |---|---|---|
 | **NEW** | Drift present now, absent in the baseline. **This is yours.** | `1` |
-| **PERSISTING** | Drift in both. Pre-existing; not introduced by this change. | `0` |
+| **CHANGED** | Drift in both, but the measured value moved. | `0` |
+| **PERSISTING** | Drift in both, unchanged. Pre-existing; not introduced by this change. | `0` |
 | **FIXED** | Drift in the baseline, `PASS` now. | `0` |
 | **SKIPPED** | In the baseline, absent from this run's targets. | `0` |
+| **VARIANT** | Rendered state ≠ the Figma node. Informational — re-pick the node. | `0` |
 | **MISSING** | Targeted, matched nothing. | `3` under `--strict` |
+
+Only **NEW** fails the run (and **MISSING** under `--strict`). A `CHANGED` value that is still drift is still pre-existing — it doesn't fail, but it's worth a look.
 
 Without a baseline, every fidelity run re-reports the app's existing drift as noise, and the one row you actually introduced is buried in it.
 

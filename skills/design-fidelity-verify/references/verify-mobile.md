@@ -37,7 +37,7 @@ This is the rigor a screenshot can't give you. The **primary** mobile channel is
 
 **Why the fiber, not the native view.** NativeWind (and plain `StyleSheet`) resolve `className` / `style` into a concrete style object *in the JS layer*. That object lands on the **host** fiber's `memoizedProps.style`. Read it over the JS-runtime debugger (Argent `debugger-evaluate`, metro-mcp `evaluate_js`) and one read yields, per host `View` / `Text`:
 
-- resolved **color** (already hex under NativeWind v5), **font** (family / size / weight / letterSpacing), **radius**, **padding / gap / margin**.
+- resolved **color** (already hex under recent NativeWind), **font** (family / size / weight / letterSpacing), **radius**, **padding / gap / margin**.
 - an **absolute rect** `{x, y, w, h}`.
 - the source `className` and component name, so you can jump to `file:line`.
 
@@ -59,7 +59,7 @@ Then **walk every spec-table row** → spec value vs measured value → verdict 
 
 Each of these silently corrupts a hand-rolled walk:
 
-- **The eval channel returns only primitives.** An object result is *silently dropped* — `JSON.stringify(...)` the call, or you get nothing back and no error.
+- **Most eval wrappers return only primitives.** Argent and metro-mcp marshal a primitive back, so an object result is *silently dropped* — `JSON.stringify(...)` the call, or you get nothing back and no error. (Raw CDP `Runtime.evaluate` returns a RemoteObject and wouldn't need this, but stringify anyway — it's harmless.)
 - **The host fiber carries no `className`.** It lives 2–7 hops up; the reader climbs `.return` to find it.
 - **`stateNode.canonical.publicInstance` is lazily created and usually absent** on the New Architecture (Fabric). Use `nativeFabricUIManager.measureInWindow(stateNode.node, cb)` — the callback fires **synchronously** inside the eval, so no Promise plumbing is needed.
 - **Style may be a nested array.** Flatten it, last-wins.

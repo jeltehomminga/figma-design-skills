@@ -25,8 +25,15 @@ jobs:
         run: |
           # rn-style-read.js is pasted into a live JS runtime as an eval
           # expression — a parse error there is a silent no-op, not a stack
-          # trace. Catch it here instead.
-          find skills -name '*.js' -print -exec node --check {} \;
+          # trace. Catch it here. NB: `find -exec node --check {} \;` does NOT
+          # propagate a non-zero child exit, so loop and track failure ourselves.
+          fail=0
+          while IFS= read -r f; do
+            echo "→ $f"
+            node --check "$f" || fail=1
+          done < <(find skills -name '*.js')
+          exit $fail
+        shell: bash
 
       - name: Unit-test the web reader normalizers
         run: node skills/design-fidelity-verify/scripts/web-style-read.test.js

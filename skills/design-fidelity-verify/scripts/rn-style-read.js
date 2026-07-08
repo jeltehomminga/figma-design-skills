@@ -26,9 +26,10 @@
  *      persists between evals, so you install once per app session:
  *         argent     debugger-evaluate { expression: <contents of this file> }
  *         metro-mcp  evaluate_js       { code:       <contents of this file> }
- *   2) Then call it (separate eval). **The eval channel only returns PRIMITIVES,
- *      so you MUST wrap the call in JSON.stringify** — an object result is
- *      silently dropped, with no error:
+ *   2) Then call it (separate eval). **Wrap the call in JSON.stringify.** Many
+ *      MCP eval wrappers (Argent, metro-mcp) marshal only primitives back, so an
+ *      object result is silently dropped with no error. (Raw CDP Runtime.evaluate
+ *      returns a RemoteObject and doesn't need this — but stringify anyway.)
  *         JSON.stringify(globalThis.__rnStyleRead({ targets: ["rounded-lg",
  *           "text-primary-500"], maxNodes: 250 }))
  *
@@ -79,12 +80,14 @@
  *   metro-mcp  inspect_at_point { x, y } / inspect_component
  *
  * Validated live on iOS (simulator) and Android (emulator) with RN 0.85
- * (Fabric / New Architecture), React 19, Hermes, NativeWind v5, with NO
+ * (Fabric / New Architecture), React 19, Hermes, NativeWind v5 (preview), NO
  * platform-specific changes: `measureInWindow` fires synchronously in-eval on
  * both, and output is byte-identical across repeated reads of a static screen.
  * ===========================================================================*/
 
 (function installRnStyleRead() {
+  // React fiber WorkTags. Stable across React 16-19; if a future React renumbers
+  // them the walk finds no hosts (meta.hostTotal === 0) — a loud, obvious failure.
   var hostComponent = 5; // RCTView / RCTText / RCTImage ... (fiber.type is a string)
   var hostText = 6; // raw text node (memoizedProps is the string)
   // Composite names that are RN internals, not app components — skip when labeling.
@@ -114,7 +117,7 @@
 
   // Normalize any RN color value to a lowercase hex string. Handles hex strings
   // (3/4/6/8 digit), rgb()/rgba(), and processColor integers (safety net —
-  // NativeWind v5 emits hex strings, but a theme hook or processColor can yield ints).
+  // NativeWind emits hex strings, but a theme hook or processColor can yield ints).
   function normalizeColor(v) {
     if (v == null) return v;
     if (typeof v === "number") {

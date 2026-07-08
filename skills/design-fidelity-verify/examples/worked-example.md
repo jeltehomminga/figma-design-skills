@@ -2,19 +2,21 @@
 
 Continues the [`figma-design-extract` worked example](../../figma-design-extract/examples/worked-example.md). We built the Pricing card from its spec table; now we prove the running app matches — once on **web**, once on **mobile**.
 
-The spec table (abridged):
+The spec table (abridged). We verify it against **two** codebases — a web app and a React Native app — so the `repo token` column is per-stack where the two differ:
 
 ```
-element        | property | spec value            | repo token
----------------+----------+-----------------------+----------------
+element        | property | spec value            | repo token (web / mobile)
+---------------+----------+-----------------------+--------------------------
 Card container | radius   | 12                    | rounded-xl
 Card container | padding  | 16                    | p-4
 Plan name      | size/wt  | 18 / 600              | text-lg font-semibold
 CTA            | bg       | #3366cc (primary/500) | bg-primary-500
 CTA            | radius   | 8                     | rounded-lg
 CTA            | height   | 48                    | h-12
-Feature list   | gap      | 8                     | gap-2
+Feature list   | gap      | 8                     | gap-2 (web) / gap-xsmall (mobile)
 ```
+
+The gap split is not a typo: the web repo is a `rem`-16 Tailwind scale where `gap-2` = 8px, the mobile repo a named scale where `8` is `gap-xsmall`. Same design value, different token — see the mobile run below for what happens when you carry the wrong one across.
 
 ---
 
@@ -59,21 +61,23 @@ JSON.stringify(__rnStyleRead({ targets: ["rounded-xl", "bg-primary-500", "text-l
 
 The fiber read returns the resolved style *and* an absolute rect for each host node — colors already hex, `fontWeight` normalized to a string. No native devtools injection required, so the "injection won't attach" problem never arises.
 
+**One thing about this repo matters for the gap row below.** The web app maps the design's `8px` gap to Tailwind's `gap-2` (a `rem`-16 scale, so `gap-2` = 8px — correct). This React Native app uses a **named** spacing scale where `8` is `gap-xsmall`; its numeric NativeWind classes resolve through the default `inlineRem` of **14**, so `gap-2` here is `7px`, not `8`. Same design value, different token in each stack — exactly the kind of thing `figma-design-extract`'s [`stack-mapping.md`](../../figma-design-extract/references/stack-mapping.md) warns to check per repo. The generic spec table said `gap-2`; on this stack that's a bug, and verify is what catches it.
+
 ```
 element        | property | spec token / value   | measured / resolves to  | delta | verdict   | scope
 ---------------+----------+----------------------+-------------------------+-------+-----------+----------------
 Card container | radius   | rounded-xl 12        | 12 (rounded-xl)         | 0     | PASS      | —
-Card container | width    | —                    | 343                     | 0     | PASS      | —
+Card container | width    | 343                  | 343                     | 0     | PASS      | —
 Plan name      | weight   | font-semibold 600    | "600" (font-semibold)   | 0     | PASS      | —
 CTA            | bg       | primary-500 #3366cc  | #3366cc (primary-500)   | —     | PASS      | —
 CTA            | height   | h-12 48              | 44 (h-11)               | -4    | DRIFT     | component-level
-Feature list   | gap      | gap-2 8              | 7 (no token)            | -1    | HARDCODED | component-level
+Feature list   | gap      | gap-xsmall 8         | 7 (no token)            | -1    | HARDCODED | component-level
 ```
 
 Two findings worth reading closely:
 
 - **CTA height** is a plain `DRIFT` — someone wrote `h-11`.
-- **Feature-list gap** measured `7`, which resolves to *no* token. Cause: the component used `gap-2`, and NativeWind resolved it through its default `inlineRem` of 14 rather than this repo's named spacing scale, where the design's `8` lives as `gap-xsmall`. The value is off the 4px grid and maps to nothing. That is `HARDCODED`, not `DRIFT`, and the fix is the *class*, not the number.
+- **Feature-list gap** measured `7`, which resolves to *no* token. The component used the generic table's `gap-2`; on this named-scale repo that resolves through `inlineRem` 14 to `7px` — off the 4px grid and mapping to nothing, where the design's `8` should have been `gap-xsmall`. That is `HARDCODED`, not `DRIFT`, and the fix is the *class*, not the number.
 
 `debugger-inspect-element` confirms the CTA maps to `components/PricingCard.tsx:42` — the live UI is the code we think it is.
 
