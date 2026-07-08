@@ -7,8 +7,9 @@ This is the **first** of two composable skills. It reads a Figma node via the Fi
 ## What it does
 
 - Resolves the Figma node (handles stale ids, dark-mode mirror pages, token cost).
-- Reads **structured values**, not pixels: `get_variable_defs` (tokens = source of truth), `get_metadata` (sizes/positions), `get_design_context` (structure/auto-layout only), `get_screenshot` (visual reference only — never measured).
+- Reads **structured values**, not pixels: `get_variable_defs` (tokens = source of truth), `get_metadata` (sizes/positions), `get_design_context` (structure/auto-layout only), `get_screenshot` (visual reference only — never measured). Reaches for `search_design_system` before concluding no token exists, and `use_figma` (read-only) for unbound gradients that `get_variable_defs` won't return.
 - Maps each Figma variable to **your** design-token system, audits existing components for reuse, and logs design-system drift instead of hardcoding.
+- Converts `letterSpacing` from Figma's **percent** before it reaches the table — `-2` means `-0.02em`, not `-2px`, and reading it literally makes every downstream verify report a false PASS.
 
 ## Requirements
 
@@ -18,5 +19,7 @@ This is the **first** of two composable skills. It reads a Figma node via the Fi
 ## Use it
 
 Share a `figma.com/...node-id=...` URL or say "implement this Figma component", "extract the Figma values", or "match the Figma". See [`SKILL.md`](SKILL.md) for the full workflow and [`examples/worked-example.md`](examples/worked-example.md) for a concrete run.
+
+This is the **design→code** direction. To push code *into* Figma, use Figma's own `figma-generate-design` skill instead — it ships with the [Figma MCP server](https://developers.figma.com/docs/figma-mcp-server/). The two are complements, not competitors.
 
 > **Tip:** Figma recommends locking the workflow in by adding a `# Figma MCP` rules block to your project's agent rules (`CLAUDE.md` / `AGENTS.md`) — see [Figma's custom-rules docs](https://developers.figma.com/docs/figma-mcp-server/add-custom-rules/).

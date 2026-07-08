@@ -1,0 +1,35 @@
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  skills:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Validate skill manifests
+        run: |
+          for skill in skills/*/; do
+            echo "→ $skill"
+            npx -y skills-ref@0.1.5 validate "$skill"
+          done
+
+      - name: Syntax-check bundled scripts
+        run: |
+          # rn-style-read.js is pasted into a live JS runtime as an eval
+          # expression — a parse error there is a silent no-op, not a stack
+          # trace. Catch it here instead.
+          find skills -name '*.js' -print -exec node --check {} \;
+
+      - name: Unit-test the web reader normalizers
+        run: node skills/design-fidelity-verify/scripts/web-style-read.test.js
+
+      - name: Test the drift-diff exit contract
+        run: node skills/design-fidelity-verify/scripts/token-drift-diff.test.js
