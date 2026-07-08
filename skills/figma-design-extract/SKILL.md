@@ -1,15 +1,15 @@
 ---
 name: figma-design-extract
-description: Extract exact design values from a Figma node into a build-ready spec table, instead of eyeballing a screenshot. Use when the user shares a figma.com node URL, or says "implement this Figma design", "build this component from Figma", "extract the Figma values", or "match the Figma". Reads structured data via the Figma MCP - get_design_context (structure), get_variable_defs (tokens, the source of truth), get_metadata (sizes), get_screenshot (visual reference only, never measured). Maps each Figma variable to your repo's own design tokens, reuses existing components, and logs token drift instead of hardcoding. Produces the spec table that design-fidelity-verify consumes. Stack-agnostic; Tailwind/NativeWind/Restyle/CSS-vars are examples to adapt.
+description: Extract exact design values from a Figma node into a build-ready spec table, instead of eyeballing a screenshot. Use when the user shares a figma.com node URL, or says "implement this Figma design", "build this component from Figma", "extract the Figma values", or "match the Figma". This is design-to-code only - to push code into Figma, use figma-generate-design instead.
 license: MIT
-compatibility: Portable markdown body usable in any MCP-capable agent. Native skill in Claude Code and OpenAI Codex (.agents/skills); adapt to Cursor rules or Copilot instructions per the repo README.
+compatibility: Requires a Figma Dev Mode MCP server.
 ---
 
 # Figma Design Extract — get the real design out of Figma
 
 Read a Figma node into a **design-spec table** of exact values mapped to your codebase, *before* writing any component code. The table is both your build contract and the input to the companion **`design-fidelity-verify`** skill, which proves the running app matches it.
 
-This skill is the design→code direction (read Figma, produce a spec). It is **not** a code→Figma generator.
+This skill is the design→code direction (read Figma, produce a spec). It is **not** a code→Figma generator — that's Figma's own `figma-generate-design` skill.
 
 ## Why this exists (the failure mode it fixes)
 
@@ -40,7 +40,7 @@ Get the node from the URL the designer shared, or from your issue tracker / desi
 Use it for **structure only**: auto-layout → flex direction / `gap`, hierarchy, where component boundaries are. Do **not** copy its absolute pixel positions or inlined values — treat those as hints and confirm them against variables/metadata.
 
 - **Code Connect** is on by default in `get_design_context`. Choose by your setup:
-  - **You have Code Connect mapped** → keep it on. It returns exact import paths and is the single best component-reuse signal — don't disable it.
+  - **You have Code Connect mapped** → keep it on. It returns exact import paths and is the single best component-reuse signal — don't disable it. `get_code_connect_map` lists the mappings for a file if you want them up front.
   - **You don't use Code Connect (most setups)** → the response may nag "components missing Code Connect — map them?". Pass `disableCodeConnect: true` to skip that noise and get the generated structure directly. A reasonable default when no mappings exist; don't stop to set Code Connect up mid-task.
 - Treat the returned code as a *representation* of design and behavior, not final code style — adapt it to your conventions (Figma's own guidance).
 
@@ -48,13 +48,16 @@ Use it for **structure only**: auto-layout → flex direction / `gap`, hierarchy
 
 This answers "are we even getting the real styles?". It returns the exact **color / spacing / radius / typography** tokens bound in the selection. For every value:
 
-- **Map the Figma variable to a token in your own design system — never hardcode the raw value.** Resolve `var(--primary/500)` to whatever your repo calls it.
-- If a value has **no bound variable**, that's a design smell. Note it, use `get_metadata` for the raw number, and flag it for the designer.
+- **Map the Figma variable to a token in your own design system — never hardcode the raw value.** Resolve `var(--primary/500)` to whatever your repo calls it. See [`references/stack-mapping.md`](references/stack-mapping.md) when filling the repo-token column.
+- **`letterSpacing` is a percent, not px.** Figma reports `-2` to mean `-0.02em`; the rendered value is px-per-font-size (24px → `-0.48`, 18px → `-0.36`, 16px → `-0.32`). Convert %→em→px before *any* comparison. Read literally, this is the single most likely silent false-PASS in the whole pipeline.
+- If a value has **no bound variable**, that's a design smell. Flag it for the designer. For an unbound *size or position*, read the number from `get_metadata` (step 3); for an unbound *fill* — a gradient, a one-off color — `get_metadata` will not give it to you, see step 5.
 - **Log token drift.** If a bound token's value in your repo differs from Figma's variable value, append a row to a drift log of your choice (e.g. `docs/design-drift.md`) and keep using the token *name* — never hardcode the Figma value to "fix" it. The token package is corrected separately.
+
+> **`get_variable_defs` only returns variables bound *in this node*.** It is not a design-system inventory. To discover what tokens exist across linked and published libraries — before concluding "there is no token for this" — call `get_libraries(fileKey)` to list them, then `search_design_system({ query, fileKey, includeVariables: true, includeLibraryKeys })`.
 
 ### 3. Sizes + truncation fallback — `get_metadata(nodeId)` (scoped)
 
-Two uses: exact sizes/positions not covered by a variable (fixed dimensions, one-off gaps, icon box sizes), **and** a fallback when `get_design_context` is truncated — responses are capped (~20kb/call), so on a large node, take the node map from `get_metadata` then re-fetch only the child node(s) you need. Keep it node-scoped.
+Two uses: exact sizes/positions not covered by a variable (fixed dimensions, one-off gaps, icon box sizes), **and** a fallback when `get_design_context` is truncated — the response is capped, so on a large node take the node map from `get_metadata`, then re-fetch only the child node(s) you need. Keep it node-scoped.
 
 ### 4. Visual reference — `get_screenshot(nodeId)`
 
@@ -62,7 +65,9 @@ Composition, states, iconography, what-goes-where. **Never measure from it.** It
 
 ### 5. Unbound values (gradients, complex fills)
 
-`get_variable_defs` only returns values **bound to a variable**. Anything unbound — many gradients, one-off fills — won't appear there. For those, read `node.fills` via the Figma Plugin API (`use_figma`) for the authoritative stops/values, and flag the missing binding as a design smell.
+`get_variable_defs` only returns values **bound to a variable**. Anything unbound — many gradients, one-off fills — won't appear there, and `get_metadata` won't resolve it either. For those, read `node.fills` via the Figma Plugin API (`use_figma`) for the authoritative stops/values, and flag the missing binding as a design smell.
+
+> **`use_figma` is a write-capable tool.** Load Figma's `/figma-use` skill before calling it — the Figma MCP server declares that a mandatory prerequisite. Here you only ever *read* (`node.fills`); never mutate the designer's file from an extraction pass.
 
 ### 6. Component reuse — audit before you scaffold
 
@@ -70,7 +75,7 @@ Map each Figma component to an existing primitive in your repo *before* building
 
 - Grep your components directory for a primitive that already does this — a variant beats a fork.
 - Note where reuse wasn't possible and why.
-- If your org has **Code Connect** set up, `get_design_context` can return exact import paths automatically; if not, map manually and treat Code Connect as a future automation, not a blocker.
+- If your org has **Code Connect** set up, `get_design_context` (or `get_code_connect_map`) returns exact import paths automatically; if not, map manually and treat Code Connect as a future automation, not a blocker.
 
 ---
 
@@ -90,41 +95,13 @@ CTA              | bg            | var(--primary/500)     | <your primary-500 to
 CTA              | radius        | 8                      | <your rounded-md token>   | <Button>
 ```
 
-Fill the **repo token / class** column with *your* system's names (see below). The point is that every cell on the right is a token reference, not a hardcoded literal.
+Fill the **repo token / class** column with *your* system's names. Every cell on the right is a token reference, not a hardcoded literal. If your repo has no token system at all, that's the real finding — surface it; don't invent ad-hoc values.
 
----
+**Reference files, loaded on demand:**
 
-## Map Figma variables to your stack
-
-The mechanism is identical everywhere; only the token syntax changes. These are **examples to adapt** — use whatever your repo already uses:
-
-- **Tailwind / NativeWind (utility classes):** `var(--primary/500)` → `bg-primary-500`; `radius 12` → `rounded-xl`; `gap 8` → `gap-2`. For light/dark, lean on your config's dark variant (`bg-white dark:bg-neutral-900`).
-- **Restyle / theme objects (React Native):** map to theme keys — `backgroundColor="primary500"`, `borderRadius="l"`, `spacing="s"`.
-- **CSS variables / vanilla:** `background: var(--primary-500)`, `border-radius: var(--radius-md)`.
-- **Color-only props** (SVG/icon strokes that can't take a class) → read the resolved color from your theme/token module rather than pasting a hex.
-
-If your repo has none of these, that's the real finding — surface it; don't invent ad-hoc values.
-
-> **Adapt to your stack:** wherever this skill names Tailwind/NativeWind/Restyle/CSS-vars, substitute your own design-token system. The rule that never changes: a value bound to a Figma variable maps to a named token in your code, never to a hardcoded literal.
-
-## Assets
-
-Export SVGs/icons from Figma, then optimize them (e.g. SVGO) before committing — never commit raw editor exports. Ensure an explicit `viewBox`.
-
----
-
-## Enforce it — a no-raw-values gate
-
-"Never hardcode" is a rule the model can forget mid-build. Back it with a deterministic check that doesn't depend on the model's discipline: after building, grep the diff for raw values that should be tokens, and fail if any slip through.
-
-```bash
-# Flag raw hex / rgb / px / 3-digit font-weight literals in added lines.
-git diff --unified=0 | grep -nE '^\+[^+]' \
-  | grep -iE '#[0-9a-f]{3,8}\b|rgba?\(|[^a-z-][0-9]+px|font-weight:\s*[0-9]{3}' \
-  && echo "raw values found — map them to tokens" || echo "clean"
-```
-
-Tune the pattern to your stack and allow tokenized exceptions. This pairs with the drift log: a *bound* value that mismatches goes to the drift log; an *unbound* raw literal gets tokenized or flagged. Run it in CI to make the guardrail a real gate, not a hope.
+- [`references/stack-mapping.md`](references/stack-mapping.md) — read it when filling the repo-token column, for how a Figma variable lands in Tailwind/NativeWind, a Restyle theme, CSS custom properties, or a color-only prop.
+- [`references/assets-and-gate.md`](references/assets-and-gate.md) — read it when the node contains icons or illustrations to export, or when you're ready to enforce "no raw values" on the diff.
+- [`examples/worked-example.md`](examples/worked-example.md) — a full pass over one real card, call by call, ending in a filled spec table.
 
 ## Guardrails
 
@@ -132,6 +109,7 @@ Tune the pattern to your stack and allow tokenized exceptions. This pairs with t
 - Never measure from a screenshot. Structured values only.
 - Keep every Figma call node-scoped to control token cost.
 - An unbound value is a design smell — flag it, don't silently bake in the raw number.
+- Convert `letterSpacing` from percent before comparing it to anything.
 - Log Figma↔token drift instead of hardcoding the Figma value; fixing the token package is a separate task.
 
 ## Hand-off

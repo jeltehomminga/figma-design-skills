@@ -2,6 +2,8 @@
 
 The web mechanics for steps **B2 (capture)** and **B5 (numeric pass)** of the verify loop. The loop itself lives in `../SKILL.md`.
 
+The numeric pass runs the bundled reader: [`../scripts/web-style-read.js`](../scripts/web-style-read.js).
+
 **Tooling (examples — use what you have connected):** a browser-driving MCP such as Playwright MCP, Chrome MCP / "Claude in Chrome", or any headless-browser control that can run JavaScript in the page and take screenshots. The method is tool-agnostic; only the call names change.
 
 ## B1 — record the navigation as a flow
@@ -21,41 +23,24 @@ A 1x capture hides sub-pixel spacing and color-banding drift — don't measure f
 
 Read the **rendered** values directly from the DOM. `getComputedStyle` returns the resolved, post-cascade value (px, resolved color, actual font), which is exactly what you compare against the spec table.
 
-Run this in the page (Playwright `page.evaluate`, or the browser MCP's JS-eval tool):
+Paste [`../scripts/web-style-read.js`](../scripts/web-style-read.js) into the page (Playwright `page.evaluate`, or the browser MCP's JS-eval tool), then call it with your selectors:
 
 ```js
-function readSpec(selector) {
-  const el = document.querySelector(selector);
-  if (!el) return { selector, error: "not found" };
-  const cs = getComputedStyle(el);
-  const r = el.getBoundingClientRect();
-  return {
-    selector,
-    color: cs.color,
-    backgroundColor: cs.backgroundColor,          // rgb()/rgba() — normalize to hex to compare
-    fontFamily: cs.fontFamily,
-    fontSize: cs.fontSize,                         // "18px"
-    fontWeight: cs.fontWeight,                     // "600"
-    lineHeight: cs.lineHeight,
-    letterSpacing: cs.letterSpacing,
-    borderRadius: cs.borderRadius,                 // "12px"
-    paddingTop: cs.paddingTop, paddingRight: cs.paddingRight,
-    paddingBottom: cs.paddingBottom, paddingLeft: cs.paddingLeft,
-    gap: cs.gap,                                   // for flex/grid containers
-    width: r.width, height: r.height,             // rendered box (sizing)
-    x: r.x, y: r.y,                               // position (alignment/placement)
-  };
-}
+// After pasting the file once, the page holds globalThis.__webStyleRead.
+JSON.stringify(__webStyleRead(['[data-testid="pricing-card"]', '[data-testid="pricing-card"] h3']))
 ```
 
-Then for each spec-table row:
+It returns, per selector, the normalized rendered style (`color` and `backgroundColor` already converted to hex, box values rounded to the nearest px) plus the raw values so you can audit the normalization. The same file runs in plain node as a module, which is how its normalizers are unit-tested.
 
-- **Color:** computed colors come back as `rgb()` / `rgba()`. Convert to hex (or compare channel-by-channel) before declaring PASS/FAIL — `#00B140` vs `rgb(0,177,64)` is a match, `rgb(0,160,56)` is not.
+Then for each spec-table row — classify with [`drift-classification.md`](drift-classification.md), not a bare delta:
+
+- **Color:** computed colors come back as `rgb()` / `rgba()`. The reader converts to hex before you compare; `#3366cc` vs `rgb(51,102,204)` is a match, `rgb(51,102,200)` is not. A fully transparent `rgba(0,0,0,0)` normalizes to `transparent`, which is *not* the same finding as a wrong color.
 - **Spacing / radius / font-size:** compare the `px` numbers directly to the spec.
-- **Gap:** read `gap` (or `rowGap`/`columnGap`) on the flex/grid *container*, not the children.
+- **Gap:** read `gap` (or `rowGap` / `columnGap`) on the flex/grid *container*, not the children. **A named drift pattern:** a `Stack` / `Box` that spaces its children with `marginTop` instead of `gap` reports `gap: "normal"` while looking correct. The reader flags this.
 - **Sizing / placement:** use `getBoundingClientRect()` width/height and x/y.
-- **Tolerance:** `getBoundingClientRect()` returns *fractional* pixels (zoom / devicePixelRatio / sub-pixel layout), so a literal `123.5 === 124` check produces noisy FAILs. Compare box/position values with a small tolerance — round to the nearest px, or allow ±1px — rather than exact equality. Apply the same rounding to spacing/gap deltas.
-- **Token check (bonus):** if your app exposes CSS custom properties, read `getComputedStyle(document.documentElement).getPropertyValue('--primary-500')` and confirm the element actually resolved to the *token*, not a hardcoded literal.
+- **Tolerance:** `getBoundingClientRect()` returns *fractional* pixels (zoom / devicePixelRatio / sub-pixel layout), so a literal `123.5 === 124` check produces noisy FAILs. Compare box/position values with a small tolerance — the reader rounds to the nearest px; allow ±1px. Apply the same rounding to spacing/gap deltas.
+- **letterSpacing:** Figma's value is a **percent**, the computed value is px — see `figma-design-extract` step 2. Convert the spec side before comparing, or every letterSpacing row is a silent false PASS. Note computed `letterSpacing` is the string `"normal"` when unset, not `"0px"`.
+- **Token check (bonus):** if your app exposes CSS custom properties, read `getComputedStyle(document.documentElement).getPropertyValue('--primary-500')` and confirm the element actually resolved to the *token*, not a hardcoded literal. This is the cheap version of the reverse-lookup that turns a `FAIL` into a `DRIFT` vs `HARDCODED` verdict.
 
 ## Graceful degradation
 
