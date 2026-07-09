@@ -23,7 +23,9 @@
  *
  * IT ALSO LOADS IN NODE
  *   `require('./web-style-read.js')` exports the pure normalizers, so they can
- *   be unit-tested without a browser. `readAll` needs a DOM.
+ *   be unit-tested without a browser. `readAll` needs a DOM. The browser
+ *   globals install only when a document is present, so the Node module stays
+ *   side-effect-free.
  *
  * WHAT IT NORMALIZES, AND WHY EACH ONE MATTERS
  *   - color / backgroundColor / borderColor: computed values are always
@@ -46,7 +48,7 @@
 (function (root, factory) {
   var api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
-  if (root) {
+  if (root && typeof document !== "undefined") {
     root.__webStyleRead = api.readAll;
     root.__webStyleReadInternals = api;
   }

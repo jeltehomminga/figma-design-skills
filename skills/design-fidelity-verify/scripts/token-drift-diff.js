@@ -50,12 +50,16 @@ const fs = require('fs')
 
 const argv = process.argv.slice(2)
 const strict = argv.includes('--strict')
-const [baseFile, curFile] = argv.filter((a) => a !== '--strict')
+const positional = argv.filter((a) => !a.startsWith('--'))
+const unknownFlags = argv.filter((a) => a.startsWith('--') && a !== '--strict')
 
-if (!baseFile || !curFile) {
+// Exit code is this tool's API, so a mistyped extra file or unknown flag is a
+// usage error — never silently ignored.
+if (positional.length !== 2 || unknownFlags.length) {
   console.error('usage: token-drift-diff.js [--strict] <baseline.json> <current.json>')
   process.exit(64)
 }
+const [baseFile, curFile] = positional
 
 const base = JSON.parse(fs.readFileSync(baseFile, 'utf8'))
 const cur = JSON.parse(fs.readFileSync(curFile, 'utf8'))

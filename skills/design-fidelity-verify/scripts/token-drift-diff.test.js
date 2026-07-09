@@ -52,6 +52,8 @@ check('DRIFT vs PASS = FIXED', run([baseDrift, curPass]), 0)
 check('DRIFT vs MISSING = not a fix, lenient', run([baseDrift, curMissing]), 0)
 check('DRIFT vs MISSING under --strict', run(['--strict', baseDrift, curMissing]), 3)
 check('no args = usage error', run([]), 64)
+check('too many args = usage error', run([baseDrift, curSame, curPass]), 64)
+check('unknown flag = usage error', run(['--nope', baseDrift, curSame]), 64)
 
 // The regression that motivates --strict: MISSING must land in SKIPPED, not FIXED.
 const out = execFileSync('node', [diff, baseDrift, curMissing], { encoding: 'utf8' })
