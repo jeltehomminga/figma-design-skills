@@ -1,5 +1,10 @@
 # figma-design-skills
 
+[![Release](https://img.shields.io/github/v/release/jeltehomminga/figma-design-skills?sort=semver)](https://github.com/jeltehomminga/figma-design-skills/releases)
+[![License: MIT](https://img.shields.io/github/license/jeltehomminga/figma-design-skills)](LICENSE)
+[![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-6C4CF1)](https://code.claude.com)
+[![also Codex · Cursor · Copilot](https://img.shields.io/badge/also-Codex_%C2%B7_Cursor_%C2%B7_Copilot-444)](#use-with-other-agents)
+
 Two composable, tool-agnostic skills for **design-to-code fidelity** — get the real design out of Figma, then prove the running app actually matches it. Packaged as a [Claude Code](https://code.claude.com) plugin, and usable in **OpenAI Codex, Cursor, GitHub Copilot**, and any agent that reads `AGENTS.md` — see [Use with other agents](#use-with-other-agents).
 
 Most "is it pixel-perfect?" checks fail the same two ways: the design is read off a **screenshot** (so a 4px gap or a 600→400 weight slips through), and "looks done" is treated as a **check** (no measured feedback loop). These skills fix both — one extracts exact values, the other verifies them by measurement.
