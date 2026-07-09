@@ -48,7 +48,14 @@ CTA.cornerRadius     = 8
 CTA.text             = Label/L (16 / 600), var(--text/on-primary)
 ```
 
-The badge background came back with **no bound variable** → design smell. Note it, read the raw value with `get_metadata`, flag for the designer; don't bake the literal into a token.
+Two things are missing from this output, and they're missing for different reasons:
+
+- **`Badge.height`** has no bound variable — a one-off size. `get_metadata` will give us the number (step 3).
+- **`Badge.fill`** has no bound variable either — but it's a *fill*, and `get_metadata` does not resolve fills. That one needs the Plugin API (step 5).
+
+Both are design smells. Flag them for the designer; don't bake the literals into tokens.
+
+Also note `PlanName.letterSpacing = -1`. That is **-1 percent**, i.e. `-0.01em` — at 18px it renders as `-0.18px`, not `-1px`. Convert before it reaches the table.
 
 ## Step 3 — leftover measurements (`get_metadata`, scoped)
 
@@ -60,6 +67,18 @@ CTA.height   = 48
 ## Step 4 — visual reference (`get_screenshot`)
 
 Confirms the badge sits top-left, the price row aligns on the baseline, and the CTA is solid (not outline). Used to verify *what* we build — never measured.
+
+## Step 5 — the unbound fill (`use_figma` → `node.fills`)
+
+`get_variable_defs` returned nothing for the badge background, and `get_metadata` can't resolve a fill. Read it directly:
+
+```
+Badge.fills[0] = SOLID #FFF4CC   (no boundVariables.color)
+```
+
+A read-only Plugin API call. Load Figma's `/figma-use` skill first; never mutate the designer's file from an extraction pass.
+
+So the badge carries a hardcoded warm-yellow that exists in no collection. That is the finding — not "use `#FFF4CC`".
 
 ## Step 6 — component reuse audit
 
@@ -82,11 +101,14 @@ CTA              | bg            | var(--primary/500)    | bg-primary-500       
 CTA              | radius        | 8                     | rounded-lg                | <Button>
 CTA              | height        | 48                    | h-12                      | <Button>
 CTA label        | color         | var(--text/on-primary)| text-white                | <Button>
-Badge            | height        | 24 (UNBOUND — flagged)| h-6 (+ drift note)        | <Badge>
+Plan name        | letterSpacing | -1% → -0.18px @ 18px  | tracking-tight            | <Text>
+Badge            | height        | 24 (UNBOUND — flagged)| h-6 (+ smell note)        | <Badge>
+Badge            | bg            | #FFF4CC (UNBOUND fill)| — (no token exists)       | <Badge>
 ```
 
-Two findings logged alongside:
-- **Drift:** if `--primary/500` resolves to `#00B140` in Figma but `#00A038` in the token package, add a row to `docs/design-drift.md` and keep using the `primary-500` token name.
-- **Design smell:** Badge background + height have no bound variables — flagged for the designer.
+Three findings logged alongside:
+- **Drift:** if `--primary/500` resolves to `#3366cc` in Figma but `#3060c0` in the token package, add a row to `docs/design-drift.md` and keep using the `primary-500` token name. Never hardcode Figma's hex to "fix" it.
+- **Design smell:** the badge's height and background have no bound variables — flagged for the designer.
+- **Unit trap:** `letterSpacing` was `-1` in Figma. Written to the table as px it would have been wrong by 5×, and every verify run would have reported a false PASS against the wrong spec.
 
 This table is now the input to **`design-fidelity-verify`**.

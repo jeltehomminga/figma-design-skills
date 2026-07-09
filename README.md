@@ -5,11 +5,11 @@ Two composable, tool-agnostic skills for **design-to-code fidelity** — get the
 Most "is it pixel-perfect?" checks fail the same two ways: the design is read off a **screenshot** (so a 4px gap or a 600→400 weight slips through), and "looks done" is treated as a **check** (no measured feedback loop). These skills fix both — one extracts exact values, the other verifies them by measurement.
 
 ```
-   ┌─────────────────────────┐         ┌──────────────────────────┐
+   ┌──────────────────────────┐         ┌──────────────────────────┐
    │  figma-design-extract    │  spec   │  design-fidelity-verify  │
-   │  read Figma → spec table │ ──────► │  measure app → PASS/FAIL │
-   └─────────────────────────┘  table  └──────────────────────────┘
-     exact tokens, not pixels             computed values, not glances
+   │  read Figma → spec table │ ──────► │  measure app → classify  │
+   └──────────────────────────┘  table  └──────────────────────────┘
+     exact tokens, not pixels             rendered values, not glances
 ```
 
 ## The two skills
@@ -17,7 +17,7 @@ Most "is it pixel-perfect?" checks fail the same two ways: the design is read of
 | Skill | One-liner |
 |-------|-----------|
 | **[figma-design-extract](skills/figma-design-extract)** | Pull exact tokens, sizes, and structure out of a Figma node via the Figma MCP into a build-ready **design-spec table** — `element \| property \| Figma exact value \| repo token \| source component`. Maps each Figma variable to *your* design tokens; logs drift instead of hardcoding. |
-| **[design-fidelity-verify](skills/design-fidelity-verify)** | Run a bounded **vision + numeric loop** (~3 iterations) that reads the *actually rendered* values off the live app and walks every spec row to PASS/FAIL + delta. Works for **web** (`getComputedStyle`) and **mobile** (native view props via Argent or similar). |
+| **[design-fidelity-verify](skills/design-fidelity-verify)** | Run a bounded **vision + numeric loop** (~3 iterations) that reads the *actually rendered* values off the live app and classifies every spec row. Works for **web** (`getComputedStyle`) and **mobile** (the resolved style off the rendered React fiber, over Metro/CDP). Ships runnable readers. |
 
 They compose: `figma-design-extract` produces the spec table; `design-fidelity-verify` consumes it. Use either alone, or together for a full design→code→verified pipeline.
 
@@ -25,7 +25,23 @@ They compose: `figma-design-extract` produces the spec table; `design-fidelity-v
 
 1. **Extract.** Share a Figma node URL. The extract skill reads structured values (`get_variable_defs`, `get_metadata`, `get_design_context`, `get_screenshot`) and produces a spec table mapped to your tokens. The screenshot is a *visual reference only* — never measured.
 2. **Build.** Implement the component from the table, reusing existing primitives. Every value is a token reference, not a literal.
-3. **Verify.** The verify skill runs the app, captures full-resolution, reads computed/native values, and compares each spec row to the live render — fixing the highest-severity drift first, bounded to ~3 iterations, and reporting any residuals honestly.
+3. **Verify.** The verify skill runs the app, captures full-resolution, reads the rendered values with a bundled reader, and walks every spec row against the live render — fixing the highest-severity drift first, bounded to ~3 iterations, and reporting any residuals honestly.
+
+## Fidelity means the right *token* — so the verdicts say which
+
+A failing row that reads `CTA bg: expected #3366cc, got #3060c0` tells you nothing actionable. Did someone type a hex by hand? Reach for the wrong token? Is the token itself wrong? Three different fixes, and one of them isn't even in this repo.
+
+So the numeric pass resolves each measured value **back to a named token** before labelling the row:
+
+| Verdict | Meaning | Where the fix lands |
+|---|---|---|
+| `PASS` | Matches the spec. | — |
+| `DRIFT` | Resolves to a token, but not the spec's. **Names both.** | The component reached for the wrong token. |
+| `HARDCODED` | Resolves to no token at all. | A literal was typed in. |
+| `VARIANT` | The element is in a different *state* than the Figma node. | Nothing — re-pick the node. Every delta below it is noise. |
+| `MISSING` | The selector matched nothing. | Your targets. This run verified less than it looks. |
+
+Each drift is further tagged **theme-level** (one upstream fix, cross-app — never patch it locally) or **component-level**. Details in [`drift-classification.md`](skills/design-fidelity-verify/references/drift-classification.md).
 
 ## Install
 
@@ -36,11 +52,7 @@ They compose: `figma-design-extract` produces the spec table; `design-fidelity-v
 
 Both skills load on demand from their trigger phrases (e.g. a `figma.com` URL, or "verify the design"). You can also clone this repo and drop either `skills/<name>/` folder into your `~/.claude/skills/` (personal) or `.claude/skills/` (project).
 
-**Any agent, one command** — the [skills.sh](https://skills.sh) CLI installs these into the right place for Claude Code, Cursor, Codex, Copilot, Windsurf, Gemini, or Cline:
-
-```bash
-npx skills add jeltehomminga/figma-design-skills
-```
+**Using another agent?** One command installs these anywhere — see [Use with other agents](#use-with-other-agents) below.
 
 ## Use with other agents
 
@@ -115,16 +127,29 @@ The skills call MCP servers; each tool configures them separately:
 
 - **An agent** — Claude Code, OpenAI Codex, Cursor, GitHub Copilot, or any MCP-capable coding agent (see [Use with other agents](#use-with-other-agents)).
 - **Figma MCP server** (Dev Mode MCP) — for `figma-design-extract`.
-- **App-driving tooling** — for `design-fidelity-verify`:
+- **App-driving tooling** — for `design-fidelity-verify`, a channel that can **evaluate JavaScript in the running app**:
   - **Web:** a browser/Playwright/Chrome MCP that can run JS in the page and screenshot.
-  - **Mobile:** [Argent](https://github.com/software-mansion/argent) (recommended), [agent-device](https://github.com/callstackincubator/agent-device), or a lighter iOS-simulator MCP.
+  - **Mobile:** [Argent](https://github.com/software-mansion/argent) (recommended), metro-mcp, [agent-device](https://github.com/callstackincubator/agent-device), or another MCP exposing the Metro/CDP eval channel. A `simctl`-only wrapper can capture and place but can't run the numeric pass.
+
+## Extending without forking — the orchestrator pattern
+
+These two skills are deliberately generic. Real teams have stack-specific deltas — where design tokens live, how to reach an authenticated screen, which device tooling is wired up. Don't fork the skills to add them. Wrap them:
+
+```
+your-org-fidelity            a thin org skill: routing, org deltas, guardrails
+  ├─ Part A → figma-design-extract     (generic, this repo)
+  ├─ Part B → design-fidelity-verify   (generic, this repo)
+  └─ references/backend-<platform>.md  (YOUR capture + numeric-read channels)
+```
+
+The org skill owns only what's specific to you; both halves stay upstream and keep improving. "Backend" here means the **measurement driver** — the pair of (full-res capture, numeric-read channel) for one platform — not a server. This repo's `scripts/` are the reference implementation of that backend; point your org skill at them, or swap in your own.
 
 ## Tool- and stack-agnostic
 
 The skills name specific tools (Tailwind, NativeWind, Restyle, Playwright, Argent) only as **examples**. The principles are what matter:
 
 - A value bound to a Figma variable maps to a **named token** in your code — never a hardcoded literal.
-- Fidelity is **measured** (computed styles / native props), never eyeballed from a screenshot.
+- Fidelity is **measured** — the *resolved* value read off the running app — never eyeballed from a screenshot, and reported as the token it resolves to, not a raw hex/px delta.
 - Adapt the token syntax and the device tooling to whatever your repo already uses.
 
 ## Background — why measured fidelity (and where it's debated)
@@ -132,8 +157,8 @@ The skills name specific tools (Tailwind, NativeWind, Restyle, Playwright, Argen
 This approach reflects current Figma guidance and practitioner consensus, with the honest caveats:
 
 - **Tokens/variables are the source of truth.** Figma: *"Figma knows which specific token is used, and can provide the name of that variable to the LLM."* ([Figma blog](https://www.figma.com/blog/introducing-figma-mcp-server/)). Reuse via Code Connect is *"the #1 way to get consistent component reuse."*
-- **Don't measure from a screenshot.** Vision-language models are measurably weak at fine-grained pixel distances ([spatial-reasoning survey](https://arxiv.org/pdf/2510.25760)), so exact values come from structured data and the running app is *measured*, not eyeballed. The blind spot this closes is real — AI *"has no visibility into the final, rendered output of its own code"* ([Builder.io](https://www.builder.io/blog/figma-mcp-server)).
-- **Bounded loop.** Self-correcting agents saturate fast: *"beyond the third attempt, new plans recycle prior tool sequences"* ([study](https://arxiv.org/pdf/2601.11637)) — hence the ~3-iteration cap.
+- **Don't measure from a screenshot.** Fine-grained spatial estimation is a documented weak spot for multimodal models — surveyed across the field in [Multimodal Spatial Reasoning in the Large Model Era](https://arxiv.org/abs/2510.25760) — and the metric, sub-pixel judgment a fidelity check depends on is squarely in that weak spot. So exact values come from structured data, and the running app is *measured*, not eyeballed. The blind spot this closes is real — AI *"has no visibility into the final, rendered output of its own code"* ([Builder.io](https://www.builder.io/blog/figma-mcp-server)).
+- **Bounded loop.** Self-correction saturates fast — one 2026 study of self-correcting vision agents finds correction *"saturates after three retries"* ([arXiv:2601.11637](https://arxiv.org/abs/2601.11637)), hence the ~3-iteration cap.
 - **"Pixel-perfect" is contested framing.** A credible camp argues the term is meaningless/harmful and the real goal is *"intentional fidelity to design decisions"* ([Smashing Magazine](https://www.smashingmagazine.com/2026/01/rethinking-pixel-perfect-web-design/), [Josh Comeau](https://www.joshwcomeau.com/css/pixel-perfection/)). These skills keep "pixel-perfect" only as a trigger phrase; the pass/fail unit is the **token**, not the literal pixel.
 - **Complement, don't replace, visual regression.** Computed-style diffing verifies a *first build* (no baseline exists yet); tools like Chromatic / Percy / Applitools / Playwright `toHaveScreenshot` catch *ongoing* regressions. Use both.
 

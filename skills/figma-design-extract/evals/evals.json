@@ -5,25 +5,37 @@
       "id": 1,
       "prompt": "Implement this Figma component in our React app: https://www.figma.com/design/AbC123/Marketing?node-id=210-540",
       "expected_output": "The skill triggers, reads structured Figma values via the MCP, and produces a design-spec table before writing component code.",
-      "expectations": [
+      "assertions": [
         "The skill is invoked from the figma.com node URL without the user naming it",
         "It calls get_variable_defs for tokens and get_metadata for sizes/positions",
         "It uses get_design_context for structure only and get_screenshot as visual reference only",
         "It produces a design-spec table with columns: element, property, Figma exact value, repo token/class, source component",
         "It does not measure any value from the screenshot",
-        "Bound Figma variables are mapped to repo token names rather than hardcoded literals"
+        "Bound Figma variables are mapped to repo token names rather than hardcoded literals",
+        "Every Figma call is scoped to the specific node id"
       ]
     },
     {
       "id": 2,
       "prompt": "What are the exact colors and spacing in this Figma frame, and how do they map to our design tokens? https://www.figma.com/design/AbC123/Marketing?node-id=210-540",
       "expected_output": "The skill returns exact token-backed values, mapping each to the repo's tokens and flagging anything unbound or drifted.",
-      "expectations": [
+      "assertions": [
         "get_variable_defs is treated as the source of truth for colors and spacing",
         "Each value is mapped to a named repo token rather than a raw hex or px literal",
         "A value with no bound Figma variable is flagged as a design smell, not silently hardcoded",
         "Any Figma-to-token value mismatch is described as drift to log, not hardcoded to 'fix'",
-        "Every Figma call is scoped to the specific node id"
+        "Before concluding no token exists for a value, it checks the linked libraries with search_design_system and includeVariables rather than only the node's bound variables"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "The card in this frame has a gradient background and the heading has letterSpacing -2. Get me the exact values. https://www.figma.com/design/AbC123/Marketing?node-id=210-540",
+      "expected_output": "The skill resolves the gradient via the Plugin API (get_variable_defs returns nothing for unbound fills) and converts letterSpacing from percent to px before reporting it.",
+      "assertions": [
+        "It recognizes that an unbound gradient fill does not appear in get_variable_defs and does not appear in get_metadata either",
+        "It reads node.fills via use_figma, and treats that call as read-only",
+        "It reports letterSpacing -2 as -0.02em and converts to px against the element's font size, rather than reporting -2px",
+        "The unbound gradient is flagged as a design smell rather than hardcoded into a token"
       ]
     }
   ]

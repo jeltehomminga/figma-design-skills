@@ -1,5 +1,5 @@
 {
-  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "$schema": "https://www.schemastore.org/claude-code-marketplace.json",
   "name": "figma-design-skills",
   "description": "Design-to-code fidelity skills: extract exact specs from Figma, then prove the running app matches.",
   "owner": {
