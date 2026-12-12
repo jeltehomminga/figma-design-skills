@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "figma-design-skills",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Two composable skills for design-to-code fidelity: figma-design-extract pulls exact specs from Figma into a build-ready spec table; design-fidelity-verify proves the running web or mobile app matches them by measuring rendered values.",
   "author": {
     "name": "Jelte Homminga",

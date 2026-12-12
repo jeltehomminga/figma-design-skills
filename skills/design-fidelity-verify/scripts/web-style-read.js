@@ -4,9 +4,8 @@
  *
  * WHAT IT DOES
  *   Reads the *resolved, post-cascade* style off live DOM elements — the
- *   rendered truth, not the source. Colors come back normalized to hex, box
- *   values rounded to the nearest px, and the raw computed strings are kept
- *   alongside so you can audit the normalization instead of trusting it.
+ *   rendered truth, not the source. The raw computed strings are kept alongside
+ *   so you can audit the normalization instead of trusting it.
  *
  * HOW TO RUN IT
  *   Paste this whole file into the page once (Playwright `page.evaluate`, or
@@ -21,6 +20,8 @@
  *   Wrapping in JSON.stringify is harmless in a browser and required by some
  *   eval channels that only marshal primitives. Do it by default.
  *
+ *   Each selector reads its FIRST match. `matches` says how many there were.
+ *
  * IT ALSO LOADS IN NODE
  *   `require('./web-style-read.js')` exports the pure normalizers, so they can
  *   be unit-tested without a browser. `readAll` needs a DOM. The browser
@@ -28,17 +29,18 @@
  *   side-effect-free.
  *
  * WHAT IT NORMALIZES, AND WHY EACH ONE MATTERS
- *   - color / backgroundColor / borderColor: computed values are always
- *     `rgb()` / `rgba()`. `#3366cc` and `rgb(51,102,204)` are the SAME value;
- *     comparing the strings reports a false FAIL. Fully transparent
- *     (`rgba(0,0,0,0)`) normalizes to `transparent` — "no background" is a
+ *   - color / backgroundColor / borderColor: a color written as hex or `rgb()`
+ *     computes to `rgb()`, but `oklch()`, `lab()` and `color()` stay in their own
+ *     notation, and `color-mix()` computes to one of those. Tailwind v4's default
+ *     palette is oklch. `#3366cc` and `rgb(51,102,204)` are the SAME value, so
+ *     comparing strings reports a false FAIL. Everything becomes sRGB hex here.
+ *     Fully transparent normalizes to `transparent` — "no background" is a
  *     different finding from "wrong background".
- *   - box + position: getBoundingClientRect() returns FRACTIONAL px (sub-pixel
- *     layout, zoom, devicePixelRatio). `123.5 === 124` produces noisy FAILs, so
- *     these are rounded. Allow ±1px on top when you compare.
- *   - letterSpacing: computed is `"normal"` when unset, never `"0px"`. And the
- *     Figma spec side is a PERCENT (-2 means -0.02em) — convert the spec, not
- *     the measurement. See figma-design-extract step 2.
+ *   - width / height / x / y: getBoundingClientRect() returns FRACTIONAL px
+ *     (sub-pixel layout, zoom, devicePixelRatio), so these are rounded to the
+ *     nearest px. `raw.rect` has the exact numbers.
+ *   - every other length: exact, never rounded. A value that is not one px length
+ *     (`50%`, `normal`) stays as text, and a "fully round" radius is 9999.
  *   - gap: read on the flex/grid CONTAINER, never the children. A container
  *     that spaces its children with `marginTop` instead of `gap` reports
  *     `gap: "normal"` while looking correct — `gapDrift` below flags exactly
@@ -58,28 +60,59 @@
     return s.length === 1 ? "0" + s : s;
   }
 
+  // "#abc" -> "#aabbcc"; no alpha left -> "transparent"; full alpha is dropped.
+  function tidyHex(hex) {
+    if (hex.length < 6) hex = hex.replace(/[0-9a-f]/g, "$&$&");
+    var alpha = hex.slice(7);
+    if (alpha === "00") return "transparent";
+    return alpha === "ff" ? hex.slice(0, 7) : hex;
+  }
+
+  // "0.5" and "50%" are the same alpha.
+  function alphaByte(text) {
+    var n = parseFloat(text);
+    return hexByte(Math.round((/%$/.test(text) ? n / 100 : n) * 255));
+  }
+
+  // Commas or spaces, alpha as a number or a percent.
+  var rgbPattern = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)$/;
+
+  // oklch(), lab(), color() and friends: let the browser convert them. The color
+  // is painted opaque and the alpha taken from the text, because a half-
+  // transparent pixel comes back with rounded channels.
+  function paintedColor(s) {
+    if (typeof document === "undefined") return s;
+    var alpha = s.match(/\s*\/\s*([\d.]+%?)\s*\)$/);
+    var opaque = alpha ? s.slice(0, alpha.index) + ")" : s;
+    var canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    var ctx = canvas.getContext("2d");
+    // A canvas keeps its old fillStyle when it can't read the new one.
+    ctx.fillStyle = "transparent";
+    ctx.fillStyle = opaque;
+    ctx.fillRect(0, 0, 1, 1);
+    var px = ctx.getImageData(0, 0, 1, 1).data;
+    if (px[3] === 0) return s;
+    return tidyHex("#" + hexByte(px[0]) + hexByte(px[1]) + hexByte(px[2]) + (alpha ? alphaByte(alpha[1]) : hexByte(px[3])));
+  }
+
   // "rgb(51, 102, 204)" -> "#3366cc"; "rgba(0,0,0,0)" -> "transparent";
-  // "rgba(0,0,0,0.5)" -> "#00000080"; "#ABC" -> "#aabbcc"; anything else, as-is.
+  // "rgba(0,0,0,0.5)" -> "#00000080"; "#ABC" -> "#aabbcc"; "oklch(...)" -> hex in
+  // a browser, as-is in Node; a named color, as-is.
   function normalizeColor(v) {
-    if (v == null) return v;
     if (typeof v !== "string") return v;
     var s = v.trim().toLowerCase();
-    if (s === "transparent") return "transparent";
-    if (s[0] === "#") {
-      if (s.length === 4) return "#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
-      if (s.length === 5) return "#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3] + s[4] + s[4];
-      return s;
-    }
-    var m = s.match(/^rgba?\(([^)]+)\)$/);
-    if (!m) return s; // named color, "currentcolor", color(display-p3 ...) — leave raw
-    var p = m[1].split(/[,\s/]+/).filter(Boolean);
-    var r = parseInt(p[0], 10), g = parseInt(p[1], 10), b = parseInt(p[2], 10);
-    if (isNaN(r) || isNaN(g) || isNaN(b)) return s;
-    var a = p.length > 3 ? parseFloat(p[3]) : 1;
-    if (!isNaN(a) && a === 0) return "transparent";
-    var hex = "#" + hexByte(r) + hexByte(g) + hexByte(b);
-    if (!isNaN(a) && a < 1) hex += hexByte(Math.round(a * 255));
-    return hex;
+    if (s[0] === "#") return tidyHex(s);
+    var m = s.match(rgbPattern);
+    if (!m) return s.indexOf("(") === -1 ? s : paintedColor(s);
+    return tidyHex("#" + hexByte(m[1]) + hexByte(m[2]) + hexByte(m[3]) + (m[4] ? alphaByte(m[4]) : ""));
+  }
+
+  // "15.5px" -> 15.5. Anything that is not one px length ("50%", "normal",
+  // "10px 20px") stays as text.
+  function exactPx(v) {
+    var m = /^(-?[\d.]+(?:e[+-]?\d+)?)px$/.exec(v);
+    return m ? Number(m[1]) : v;
   }
 
   // "12.5px" -> 13 ; "0px" -> 0 ; "normal" -> null ; 123.5 -> 124
@@ -88,24 +121,6 @@
     var n = typeof v === "number" ? v : parseFloat(v);
     if (isNaN(n)) return null;
     return Math.round(n);
-  }
-
-  // Computed letterSpacing is "normal" when unset, not "0px". Keep that distinction:
-  // "normal" is "the font decides", 0 is "explicitly none".
-  function normalizeLetterSpacing(v) {
-    if (v == null) return null;
-    var s = String(v).trim();
-    if (s === "normal") return "normal";
-    var n = parseFloat(s);
-    return isNaN(n) ? s : Math.round(n * 100) / 100;
-  }
-
-  // Figma reports letterSpacing as a percent. -2 means -0.02em, which at
-  // fontSize px renders as (percent/100)*fontSize px. Convert the SPEC side
-  // before comparing it to the measurement.
-  function figmaLetterSpacingToPx(percent, fontSizePx) {
-    if (percent == null || fontSizePx == null) return null;
-    return Math.round((percent / 100) * fontSizePx * 100) / 100;
   }
 
   // A container that has no `gap` but whose children carry a uniform non-zero
@@ -120,11 +135,13 @@
   }
 
   function readSpec(selector) {
-    var el = document.querySelector(selector);
-    if (!el) return { selector, error: "not found", verdict: "MISSING" };
+    var found = document.querySelectorAll(selector);
+    var el = found[0];
+    if (!el) return { selector, matches: 0, error: "not found", verdict: "MISSING" };
 
     var cs = getComputedStyle(el);
     var r = el.getBoundingClientRect();
+    var radius = exactPx(cs.borderTopLeftRadius);
 
     var childMargins = Array.prototype.slice.call(el.children).map(function (c) {
       return getComputedStyle(c).marginTop;
@@ -132,23 +149,30 @@
 
     return {
       selector: selector,
+      matches: found.length,
 
       // normalized — compare against these
       color: normalizeColor(cs.color),
       backgroundColor: normalizeColor(cs.backgroundColor),
       borderColor: normalizeColor(cs.borderTopColor),
+      stroke: normalizeColor(cs.stroke), // svg
+      fill: normalizeColor(cs.fill),
       fontFamily: cs.fontFamily,
-      fontSize: roundPx(cs.fontSize),
+      fontSize: exactPx(cs.fontSize),
       fontWeight: String(cs.fontWeight),
-      lineHeight: cs.lineHeight === "normal" ? "normal" : roundPx(cs.lineHeight),
-      letterSpacing: normalizeLetterSpacing(cs.letterSpacing),
-      borderRadius: roundPx(cs.borderTopLeftRadius),
-      paddingTop: roundPx(cs.paddingTop),
-      paddingRight: roundPx(cs.paddingRight),
-      paddingBottom: roundPx(cs.paddingBottom),
-      paddingLeft: roundPx(cs.paddingLeft),
-      gap: cs.gap === "normal" ? null : roundPx(cs.rowGap),
-      columnGap: cs.columnGap === "normal" ? null : roundPx(cs.columnGap),
+      lineHeight: exactPx(cs.lineHeight),
+      letterSpacing: exactPx(cs.letterSpacing),
+      borderRadius: radius > 9999 ? 9999 : radius,
+      borderWidth: exactPx(cs.borderTopWidth),
+      paddingTop: exactPx(cs.paddingTop),
+      paddingRight: exactPx(cs.paddingRight),
+      paddingBottom: exactPx(cs.paddingBottom),
+      paddingLeft: exactPx(cs.paddingLeft),
+      gap: exactPx(cs.rowGap),
+      columnGap: exactPx(cs.columnGap),
+      opacity: Number(cs.opacity),
+      boxShadow: cs.boxShadow,
+      backgroundImage: cs.backgroundImage.replace(/url\("data:[^"]*"\)/g, 'url("data:")'),
       width: roundPx(r.width),
       height: roundPx(r.height),
       x: roundPx(r.x),
@@ -187,9 +211,8 @@
     readAll: readAll,
     readSpec: readSpec,
     normalizeColor: normalizeColor,
+    exactPx: exactPx,
     roundPx: roundPx,
-    normalizeLetterSpacing: normalizeLetterSpacing,
-    figmaLetterSpacingToPx: figmaLetterSpacingToPx,
     detectGapDrift: detectGapDrift,
   };
 });

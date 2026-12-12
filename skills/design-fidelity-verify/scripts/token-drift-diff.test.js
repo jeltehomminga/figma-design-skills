@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests the exit-code contract of token-drift-diff.js — the exit codes ARE the
-// API (CI gates on them). The case that matters most: a MISSING selector must
-// never read as FIXED, or you close a bug that is still there.
+// API (CI gates on them). The case that matters most: a MISSING or VARIANT row
+// must never read as FIXED, or you close a bug that is still there.
 
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
@@ -30,6 +30,7 @@ const basePass = snap('base-pass', [entry('cta.bg', '#3366cc', 'primary-500', 'P
 const curDrift = snap('cur-drift', [entry('cta.bg', '#3060c0', 'primary-600', 'DRIFT')])
 const curPass = snap('cur-pass', [entry('cta.bg', '#3366cc', 'primary-500', 'PASS')])
 const curMissing = snap('cur-missing', [entry('cta.bg', '', null, 'MISSING')])
+const curVariant = snap('cur-variant', [entry('cta.bg', '#3060c0', 'primary-600', 'VARIANT')])
 
 let failed = 0
 function run(args) {
@@ -55,11 +56,13 @@ check('no args = usage error', run([]), 64)
 check('too many args = usage error', run([baseDrift, curSame, curPass]), 64)
 check('unknown flag = usage error', run(['--nope', baseDrift, curSame]), 64)
 
-// The regression that motivates --strict: MISSING must land in SKIPPED, not FIXED.
-const out = execFileSync('node', [diff, baseDrift, curMissing], { encoding: 'utf8' })
-const missingNotFixed = /NOT a fix/.test(out) && !/✓ FIXED/.test(out)
-if (!missingNotFixed) failed++
-console.log(`${missingNotFixed ? 'PASS' : 'FAIL'}  MISSING is reported as "NOT a fix", never FIXED`)
+// Neither row compared the value with the spec, so both must land in SKIPPED, not FIXED.
+for (const [verdict, current] of [['MISSING', curMissing], ['VARIANT', curVariant]]) {
+  const out = execFileSync('node', [diff, baseDrift, current], { encoding: 'utf8' })
+  const notFixed = /NOT a fix/.test(out) && !/✓ FIXED/.test(out) && /0 fixed/.test(out)
+  if (!notFixed) failed++
+  console.log(`${notFixed ? 'PASS' : 'FAIL'}  ${verdict} is reported as "NOT a fix", never FIXED`)
+}
 
 fs.rmSync(dir, { recursive: true, force: true })
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`)

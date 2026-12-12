@@ -30,17 +30,18 @@ Paste [`../scripts/web-style-read.js`](../scripts/web-style-read.js) into the pa
 JSON.stringify(__webStyleRead(['[data-testid="pricing-card"]', '[data-testid="pricing-card"] h3']))
 ```
 
-It returns, per selector, the normalized rendered style (`color` and `backgroundColor` already converted to hex, box values rounded to the nearest px) plus the raw values so you can audit the normalization. The same file runs in plain node as a module, which is how its normalizers are unit-tested.
+It returns, per selector, the normalized rendered style (colors as hex, `width` / `height` / `x` / `y` rounded to the nearest px, every other length exact) plus the raw values so you can audit the normalization. Each selector reads its first match; `matches` says how many there were, so narrow the selector when it is more than one.
 
-Then for each spec-table row — classify with [`drift-classification.md`](drift-classification.md), not a bare delta:
+Save the result and run [the capture script](drift-classification.md#run-the-capture-script) on it. What to know per property:
 
-- **Color:** computed colors come back as `rgb()` / `rgba()`. The reader converts to hex before you compare; `#3366cc` vs `rgb(51,102,204)` is a match, `rgb(51,102,200)` is not. A fully transparent `rgba(0,0,0,0)` normalizes to `transparent`, which is *not* the same finding as a wrong color.
-- **Spacing / radius / font-size:** compare the `px` numbers directly to the spec.
-- **Gap:** read `gap` (or `rowGap` / `columnGap`) on the flex/grid *container*, not the children. **A named drift pattern:** a `Stack` / `Box` that spaces its children with `marginTop` instead of `gap` reports `gap: "normal"` while looking correct. The reader flags this.
-- **Sizing / placement:** use `getBoundingClientRect()` width/height and x/y.
-- **Tolerance:** `getBoundingClientRect()` returns *fractional* pixels (zoom / devicePixelRatio / sub-pixel layout), so a literal `123.5 === 124` check produces noisy FAILs. Compare box/position values with a small tolerance — the reader rounds to the nearest px; allow ±1px. Apply the same rounding to spacing/gap deltas.
-- **letterSpacing:** Figma's value is a **percent**, the computed value is px — see `figma-design-extract` step 2. Convert the spec side before comparing, or every letterSpacing row is a silent false PASS. Note computed `letterSpacing` is the string `"normal"` when unset, not `"0px"`.
-- **Token check (bonus):** if your app exposes CSS custom properties, read `getComputedStyle(document.documentElement).getPropertyValue('--primary-500')` and confirm the element actually resolved to the *token*, not a hardcoded literal. This is the cheap version of the reverse-lookup that turns a `FAIL` into a `DRIFT` vs `HARDCODED` verdict.
+- **Color:** computed colors come back as `rgb()`, or in their own notation when the source uses `oklch()`, `lab()`, `color()` or `color-mix()`. Tailwind v4's default palette is oklch. The reader converts all of them to sRGB hex before you compare; `#3366cc` vs `rgb(51,102,204)` is a match, `rgb(51,102,200)` is not. A fully transparent `rgba(0,0,0,0)` normalizes to `transparent`, which is *not* the same finding as a wrong color.
+- **Gap:** read `gap` (the row gap) or `columnGap` on the flex/grid *container*, not the children. **A named drift pattern:** a `Stack` / `Box` that spaces its children with `marginTop` instead of `gap` reports `gap: "normal"` while looking correct. The reader flags this.
+- **Sizing / placement:** width, height, x and y come from `getBoundingClientRect()`, which returns *fractional* pixels (zoom / devicePixelRatio / sub-pixel layout). That is why these four get the ±1px, and nothing else does.
+- **letterSpacing:** computed `letterSpacing` is the string `"normal"` when unset, not `"0px"`, and px otherwise.
+- **Inside strokes and borders:** a Figma stroke set to *inside* takes no layout space, while a CSS border adds its width on every side. A box that is 2px too large with a 1px border is this difference. Report it once as systematic; don't shave the padding to hide it.
+- **Stroked icons:** an icon drawn with a stroke renders at path size plus stroke. Compare rendered box to rendered box, not to the path size.
+- **Focus styles:** `el.focus()` doesn't set `:focus-visible`. Press a real Tab, then read.
+- **Colors come from computed style only.** A screenshot is color-managed, so its pixels read back as a slightly different color.
 
 ## Graceful degradation
 

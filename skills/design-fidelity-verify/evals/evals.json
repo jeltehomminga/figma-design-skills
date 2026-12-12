@@ -11,7 +11,7 @@
         "It walks every design-spec row producing a verdict (PASS, DRIFT, HARDCODED, VARIANT, or MISSING) with a numeric delta",
         "Computed rgb()/rgba() colors are normalized to hex before comparing to the spec",
         "A failing row names the token the measured value resolves to, rather than reporting a bare hex or px delta",
-        "Box and position values are compared with a tolerance rather than exact equality, because getBoundingClientRect returns fractional pixels",
+        "Width, height, x and y are compared with a 1px tolerance, because getBoundingClientRect returns fractional pixels, while gap, padding, font size and radius are compared exactly",
         "The fix-and-re-verify loop is bounded to about 3 iterations",
         "It does not claim the design matches based on the vision pass alone"
       ]

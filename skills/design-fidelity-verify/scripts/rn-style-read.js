@@ -30,17 +30,19 @@
  *      MCP eval wrappers (Argent, metro-mcp) marshal only primitives back, so an
  *      object result is silently dropped with no error. (Raw CDP Runtime.evaluate
  *      returns a RemoteObject and doesn't need this — but stringify anyway.)
- *         JSON.stringify(globalThis.__rnStyleRead({ targets: ["rounded-lg",
- *           "text-primary-500"], maxNodes: 250 }))
+ *         JSON.stringify(globalThis.__rnStyleRead({ targets: ["pricing-cta",
+ *           ["Card", "Most popular"]], maxNodes: 250 }))
  *
  * ANDROID
  *   Run `adb -s <serial> reverse tcp:8081 tcp:8081` BEFORE connecting to Metro.
  *   Without it the app has no route to Metro and there is no CDP target at all.
  *
  * OPTIONS  __rnStyleRead(opts)
- *   targets   string[]  match a node when its className | componentName | text
- *                       contains ANY of these substrings. Omit/[] + includeAll
- *                       returns everything (bounded by maxNodes).
+ *   targets   array     match a node when its testID | componentName | className
+ *                       | text contains ANY of these substrings. A list inside
+ *                       it must match ALL of its parts: [["Card", "Buy"], "cta"].
+ *                       Omit/[] + includeAll returns everything (bounded by
+ *                       maxNodes).
  *   includeAll boolean  return every host node (default false unless no targets).
  *   maxNodes  number    hard cap; the count dropped by the cap is reported in
  *                       meta.dropped (never a silent truncation).
@@ -53,9 +55,15 @@
  *
  * OUTPUT  { meta:{ rendererId, rootCount, hostTotal, returned, dropped, measured,
  *                  channel, ts }, nodes:[ { seq, label, tag, hostType,
- *                  componentName, className, classNameHops, style, text, rect } ] }
- *   - style  = flattened + normalized resolved style (colors -> lowercase hex,
- *              fontWeight -> string, "fully round" borderRadius -> 9999).
+ *                  testID, componentName, className, classNameHops, style, text,
+ *                  rect } ] }
+ *   - style  = flattened + normalized resolved style (colors -> lowercase hex or
+ *              "transparent", fontWeight -> string, "fully round" radius -> 9999).
+ *              A color that stays text (`rgb(0 0 0 / 50%)`, `oklch()`) is one React
+ *              Native doesn't paint, or a named or hsl() color.
+ *   - text   = the node's own text. A container has none, so a target that names
+ *              the text inside it finds the text node. Give a container a testID.
+ *   - nodes  = in document order, so the first match is the first on screen.
  *   - rect   = { x, y, w, h } absolute window points (dp on Android), or null.
  *   - ts     = null on purpose. Date.now() is omitted so two reads of the same
  *              screen are byte-comparable; stamp it from the caller if you need it.
@@ -79,10 +87,11 @@
  *   argent     debugger-inspect-element { x, y }   -> file:line + props
  *   metro-mcp  inspect_at_point { x, y } / inspect_component
  *
- * Validated live on iOS (simulator) and Android (emulator) with RN 0.85
- * (Fabric / New Architecture), React 19, Hermes, NativeWind v5 (preview), NO
- * platform-specific changes: `measureInWindow` fires synchronously in-eval on
- * both, and output is byte-identical across repeated reads of a static screen.
+ * Run live on the iOS simulator with RN 0.86 (New Architecture), Hermes and
+ * NativeWind v5 (release candidate). An earlier version of the walk ran on iOS and on an Android
+ * emulator with RN 0.85, without platform-specific changes: `measureInWindow`
+ * fires synchronously in-eval on both, and repeated reads of a static screen
+ * give the same output.
  * ===========================================================================*/
 
 (function installRnStyleRead() {
@@ -115,6 +124,18 @@
     return s.length === 1 ? "0" + s : s;
   }
 
+  // "#abc" -> "#aabbcc"; no alpha left -> "transparent"; full alpha is dropped.
+  function tidyHex(hex) {
+    if (hex.length < 6) hex = hex.replace(/[0-9a-f]/g, "$&$&");
+    var alpha = hex.slice(7);
+    if (alpha === "00") return "transparent";
+    return alpha === "ff" ? hex.slice(0, 7) : hex;
+  }
+
+  // Commas or spaces. A percent alpha must not match: React Native can't parse
+  // `rgb(0 0 0 / 50%)` and paints nothing, so a hex value would be a false PASS.
+  var rgbPattern = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)$/;
+
   // Normalize any RN color value to a lowercase hex string. Handles hex strings
   // (3/4/6/8 digit), rgb()/rgba(), and processColor integers (safety net —
   // NativeWind emits hex strings, but a theme hook or processColor can yield ints).
@@ -122,27 +143,14 @@
     if (v == null) return v;
     if (typeof v === "number") {
       var a = (v >>> 24) & 0xff, r = (v >>> 16) & 0xff, g = (v >>> 8) & 0xff, b = v & 0xff;
-      return "#" + hexByte(r) + hexByte(g) + hexByte(b) + (a < 255 ? hexByte(a) : "");
+      return tidyHex("#" + hexByte(r) + hexByte(g) + hexByte(b) + hexByte(a));
     }
     if (typeof v !== "string") return v; // PlatformColor / OpaqueColorValue object — leave raw
     var s = v.trim().toLowerCase();
-    if (s[0] === "#") {
-      if (s.length === 4) return "#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
-      if (s.length === 5) return "#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3] + s[4] + s[4];
-      return s;
-    }
-    var m = s.match(/^rgba?\(([^)]+)\)$/);
-    if (m) {
-      var p = m[1].split(",").map(function (x) { return x.trim(); });
-      var r2 = parseInt(p[0], 10), g2 = parseInt(p[1], 10), b2 = parseInt(p[2], 10);
-      var hex = "#" + hexByte(r2) + hexByte(g2) + hexByte(b2);
-      if (p.length === 4) {
-        var af = parseFloat(p[3]);
-        if (af < 1) hex += hexByte(Math.round(af * 255));
-      }
-      return hex;
-    }
-    return s; // named color or unrecognized — leave as-is
+    if (s[0] === "#") return tidyHex(s);
+    var m = s.match(rgbPattern);
+    if (!m) return s; // named color or unrecognized — leave as-is
+    return tidyHex("#" + hexByte(m[1]) + hexByte(m[2]) + hexByte(m[3]) + (m[4] ? hexByte(Math.round(m[4] * 255)) : ""));
   }
 
   // Recursively flatten a RN style (object | array | nested arrays | false/null),
@@ -275,8 +283,9 @@
     var nodes = [], hostTotal = 0, dropped = 0, seq = 0, chosenRenderer = null;
 
     function matches(label) {
-      for (var t = 0; t < targets.length; t++) if (label.indexOf(targets[t]) !== -1) return true;
-      return false;
+      return targets.some(function (target) {
+        return [].concat(target).every(function (part) { return label.indexOf(part) !== -1; });
+      });
     }
 
     for (var p = 0; p < picks.length; p++) {
@@ -290,7 +299,8 @@
           var cn = ncn ? ncn.className : "";
           var comp = componentName(f);
           var txt = textOf(f);
-          var label = (comp || "") + " " + cn + " " + txt;
+          var testID = f.memoizedProps.testID || null;
+          var label = [testID, comp, cn, txt].filter(Boolean).join(" ");
           var take = includeAll || matches(label);
           if (take) {
             if (nodes.length >= maxNodes) { dropped++; }
@@ -308,6 +318,7 @@
                         (txt ? ' "' + txt.slice(0, 24) + '"' : "")).slice(0, 90),
                 tag: f.tag,
                 hostType: typeof f.type === "string" ? f.type : null,
+                testID: testID,
                 componentName: comp,
                 className: cn || null,
                 classNameHops: ncn ? ncn.hops : null,
@@ -318,8 +329,9 @@
             }
           }
         }
-        if (f.child) stack.push(f.child);
+        // Sibling first, so the child is popped next and nodes come out in document order.
         if (f.sibling) stack.push(f.sibling);
+        if (f.child) stack.push(f.child);
       }
       if (localHosts > 0 && chosenRenderer == null) chosenRenderer = picks[p].rendererId;
     }

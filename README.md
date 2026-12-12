@@ -22,7 +22,7 @@ Most "is it pixel-perfect?" checks fail the same two ways: the design is read of
 | Skill | One-liner |
 |-------|-----------|
 | **[figma-design-extract](skills/figma-design-extract)** | Works on top of Figma's own `figma-design-to-code` skill. Adds a **design-spec table** — `element \| property \| Figma value \| repo token \| source component` — that maps each Figma variable to *your* design tokens, reports values without a variable, and logs drift instead of hardcoding. |
-| **[design-fidelity-verify](skills/design-fidelity-verify)** | Run a bounded **vision + numeric loop** (~3 iterations) that reads the *actually rendered* values off the live app and classifies every spec row. Works for **web** (`getComputedStyle`) and **mobile** (the resolved style off the rendered React fiber, over Metro/CDP). Ships runnable readers. |
+| **[design-fidelity-verify](skills/design-fidelity-verify)** | Run a bounded **vision + numeric loop** (~3 iterations) that reads the *actually rendered* values off the live app and classifies every spec row. Works for **web** (`getComputedStyle`) and **mobile** (the resolved style off the rendered React fiber, over Metro/CDP). Ships the readers, the token lookup and a baseline diff as scripts. |
 
 They compose: `figma-design-extract` produces the spec table; `design-fidelity-verify` consumes it. Use either alone, or together for a full design→code→verified pipeline.
 
@@ -44,7 +44,7 @@ So the numeric pass resolves each measured value **back to a named token** befor
 | `DRIFT` | Resolves to a token, but not the spec's. **Names both.** | The component reached for the wrong token. |
 | `HARDCODED` | Resolves to no token at all. | A literal was typed in. |
 | `VARIANT` | The element is in a different *state* than the Figma node. | Nothing — re-pick the node. Every delta below it is noise. |
-| `MISSING` | The selector matched nothing. | Your targets. This run verified less than it looks. |
+| `MISSING` | Nothing was compared: no match, or a value that can't be read. | Your targets. This run verified less than it looks. |
 
 Each drift is further tagged **theme-level** (one upstream fix, cross-app — never patch it locally) or **component-level**. Details in [`drift-classification.md`](skills/design-fidelity-verify/references/drift-classification.md).
 

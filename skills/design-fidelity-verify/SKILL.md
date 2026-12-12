@@ -35,7 +35,7 @@ The loop below is **identical for web and mobile**. Only two steps differ — ho
 
 Both platforms then classify each row using [`references/drift-classification.md`](references/drift-classification.md).
 
-Runnable readers ship with this skill — [`scripts/`](scripts/). Don't re-derive them per run.
+The readers and a script that names the token behind each value ship with this skill — [`scripts/`](scripts/). Don't re-derive them per run.
 
 > **Tool-agnostic:** Argent, metro-mcp, agent-device, Playwright, Chrome MCP — any of them works. The reference files name specific tools as *examples*; what matters is that you read the rendered value, not that you use a particular MCP. The one hard requirement is a channel that can **evaluate JavaScript in the running app**.
 
@@ -76,10 +76,9 @@ Place the app capture beside the Figma reference (`get_screenshot` from the extr
 Read the **actually rendered** values off the live app and compare each against the spec table. **Read your platform's reference file now** (`references/verify-web.md` or `references/verify-mobile.md`) for the exact calls — the discipline is the same:
 
 - Pull the rendered value with the bundled reader (`scripts/web-style-read.js` or `scripts/rn-style-read.js`).
-- **Check state parity first.** If the on-screen element is in a different state than the Figma node you extracted from, stop — that's a `VARIANT`, and every delta below it is noise. Re-pick the node.
-- **Walk every row** of the spec table: spec value vs measured value → **verdict + delta**.
-- **Resolve the measured value back to a named token before you label the row.** A bare hex/px delta is not a finding — see [`references/drift-classification.md`](references/drift-classification.md) for the five verdicts (`PASS` · `DRIFT` · `HARDCODED` · `VARIANT` · `MISSING`) and where each one's fix lands.
-- **Tolerance:** rendered box and position values are *fractional* (sub-pixel layout, dpr, dp rounding), so a literal `123.5 === 124` check produces noisy FAILs. Round to the nearest px, or allow ±1px, on every box/position/spacing delta. Colors, weights, and radii compare exactly.
+- **Check state parity first.** The spec table's first line names the state and mode it was read in. If the on-screen element is in a different state than the Figma node you extracted from, stop — that's a `VARIANT`, and every delta below it is noise. Re-pick the node.
+- **Run [`scripts/token-drift-capture.js`](scripts/token-drift-capture.js) over every row of the spec table.** It takes the rows, your repo's tokens and the reader's output, and gives each row a verdict (`PASS` · `DRIFT` · `HARDCODED` · `VARIANT` · `MISSING`) and the token the value resolves to. A bare hex/px delta is not a finding. The input files, the verdicts and where each fix lands are in [`references/drift-classification.md`](references/drift-classification.md). You add the `scope`, from the source.
+- **Tolerance:** allow ±1px on the measured box only: width, height, x and y. Those are *fractional* (sub-pixel layout, dpr, dp rounding), so a literal `123.5 === 124` check produces noisy FAILs. Gap, padding, font size, radius, weight and color are declared values and compare exactly: a gap of 7 against 8 is a finding. The capture script applies this.
 - **Degrade gracefully, don't skip.** If one measurement channel is blocked, fall back to what *is* measurable (bounds/placement/sizing from the element tree) and record the rest as an explicit **residual** — "hex not measured: no JS-eval channel" — rather than silently claiming a full pass.
 
 ### B6. Discrepancy report
@@ -107,7 +106,7 @@ For a high-stakes screen, spawn a fresh review subagent to run B4–B6 without t
 
 Two different jobs, both worth doing:
 
-**Token-drift baseline (this skill).** Serialize the classified rows to a snapshot JSON and commit it. On the next run, [`scripts/token-drift-diff.js`](scripts/token-drift-diff.js) tells you which drift is **NEW** (yours — exit `1`) versus **PERSISTING** (the app already had it). Without a baseline, every run re-reports the app-wide drift as noise and buries the one row you introduced. Schema, exit codes, and the three rules for living with a baseline are in [`references/drift-classification.md`](references/drift-classification.md).
+**Token-drift baseline (this skill).** [`scripts/token-drift-capture.js`](scripts/token-drift-capture.js) writes the classified rows as a snapshot JSON; commit it. On the next run, capture again and [`scripts/token-drift-diff.js`](scripts/token-drift-diff.js) tells you which drift is **NEW** (yours — exit `1`) versus **PERSISTING** (the app already had it). Without a baseline, every run re-reports the app-wide drift as noise and buries the one row you introduced. Schema, exit codes, and the three rules for living with a baseline are in [`references/drift-classification.md`](references/drift-classification.md).
 
 **Visual regression (a different tool).** The numeric pass proves a **first build** matches the spec; VR tools can't do that — they need a prior approved render to diff against. Once it passes, snapshot the screen so a VR tool (Playwright `toHaveScreenshot`, Chromatic, Percy, Applitools) catches *future* regressions. Complementary: numeric diff for first-build conformance, VR for ongoing protection.
 
@@ -120,7 +119,7 @@ Two different jobs, both worth doing:
 - **Always capture full-res** (web dpr ≥ 2 / mobile `scale: 1.0`). The default is usually too blurry to trust.
 - **Resolve every measured value back to its named token before labelling a row.** Name both tokens on a `DRIFT`; say "resolves to no token" on a `HARDCODED`.
 - **Variant-match before drift.** A state mismatch invalidates every delta downstream of it.
-- **`MISSING` is an error, not a pass.** A selector that matches nothing has verified nothing.
+- **`MISSING` is an error, not a pass.** Nothing was compared, so nothing was verified.
 - **Cap the loop at ~3 iterations** and report residuals honestly rather than thrashing.
 - **Record the navigation as a flow** so each re-verify measures the same screen state.
 
