@@ -12,7 +12,7 @@ radius 12           →  rounded-xl
 gap 8               →  gap-2
 ```
 
-For light/dark, lean on your config's dark variant: `bg-white dark:bg-neutral-900`.
+For light/dark, use the token that switches with the theme (`bg-surface`). Write `dark:` pairs only if that is how the repo does it.
 
 > **Check whether your spacing scale is named before assuming it's numeric.** A repo that defines `p-medium = 16` has *no* token at `p-4` — and NativeWind will happily resolve `p-4` through its default `inlineRem` (14, not 16), silently landing ~12.5% off the design's 4px grid. That renders as a `HARDCODED` verdict at verify time with no obvious cause. Read your config, not the Tailwind defaults.
 
@@ -37,10 +37,10 @@ SVG/icon strokes and native props that can't take a class → read the resolved 
 
 ## Typography
 
-Figma's `letterSpacing` is a **percent**. `-2` means `-0.02em`; the rendered px depends on font size (24px → `-0.48`, 18px → `-0.36`, 16px → `-0.32`). Convert before you write the token, and again before you compare at verify time.
+The spec table has letter spacing in px. Tokens are often in `em`. To compare, divide the px by the font size: −0.36 px at 18 px is −0.02em. Tailwind's `tracking-tight` is −0.025em, so that is not a match.
 
 Figma's line-height may be a percent, a px value, or `auto`. `auto` is the font's own metrics — don't write a literal.
 
 ## When nothing maps
 
-If your repo has none of these, that's the real finding — surface it; don't invent ad-hoc values. A Figma variable with no counterpart in your token system is either (a) a token you're missing, or (b) a design that reached for something outside the system. Both are worth a sentence to the designer; neither is worth a hardcoded hex.
+Follow step 6 in [`SKILL.md`](../SKILL.md). Either the token is missing from your system, or the design went outside it. The designer has to say which.
