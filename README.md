@@ -21,14 +21,14 @@ Most "is it pixel-perfect?" checks fail the same two ways: the design is read of
 
 | Skill | One-liner |
 |-------|-----------|
-| **[figma-design-extract](skills/figma-design-extract)** | Pull exact tokens, sizes, and structure out of a Figma node via the Figma MCP into a build-ready **design-spec table** — `element \| property \| Figma exact value \| repo token \| source component`. Maps each Figma variable to *your* design tokens; logs drift instead of hardcoding. |
+| **[figma-design-extract](skills/figma-design-extract)** | Works on top of Figma's own `figma-design-to-code` skill. Adds a **design-spec table** — `element \| property \| Figma value \| repo token \| source component` — that maps each Figma variable to *your* design tokens, reports values without a variable, and logs drift instead of hardcoding. |
 | **[design-fidelity-verify](skills/design-fidelity-verify)** | Run a bounded **vision + numeric loop** (~3 iterations) that reads the *actually rendered* values off the live app and classifies every spec row. Works for **web** (`getComputedStyle`) and **mobile** (the resolved style off the rendered React fiber, over Metro/CDP). Ships the readers, the token lookup and a baseline diff as scripts. |
 
 They compose: `figma-design-extract` produces the spec table; `design-fidelity-verify` consumes it. Use either alone, or together for a full design→code→verified pipeline.
 
 ## The workflow
 
-1. **Extract.** Share a Figma node URL. The extract skill reads structured values (`get_variable_defs`, `get_metadata`, `get_design_context`, `get_screenshot`) and produces a spec table mapped to your tokens. The screenshot is a *visual reference only* — never measured.
+1. **Extract.** Share a Figma node URL and ask for the exact values or the token mapping. The extract skill loads Figma's `figma-design-to-code` skill, reads the structured values (`get_design_context`, `get_variable_defs`, `get_metadata`) and produces a spec table mapped to your tokens. The screenshot is a *visual reference only* — never measured.
 2. **Build.** Implement the component from the table, reusing existing primitives. Every value is a token reference, not a literal.
 3. **Verify.** The verify skill runs the app, captures full-resolution, reads the rendered values with a bundled reader, and walks every spec row against the live render — fixing the highest-severity drift first, bounded to ~3 iterations, and reporting any residuals honestly.
 
@@ -55,7 +55,7 @@ Each drift is further tagged **theme-level** (one upstream fix, cross-app — ne
 /plugin install figma-design-skills@figma-design-skills
 ```
 
-Both skills load on demand from their trigger phrases (e.g. a `figma.com` URL, or "verify the design"). You can also clone this repo and drop either `skills/<name>/` folder into your `~/.claude/skills/` (personal) or `.claude/skills/` (project).
+Both skills load on demand from their trigger phrases (e.g. "map this Figma frame to our tokens", or "verify the design"). For a plain "implement this design", Figma's own skill goes first. You can also clone this repo and drop either `skills/<name>/` folder into your `~/.claude/skills/` (personal) or `.claude/skills/` (project).
 
 **Using another agent?** One command installs these anywhere — see [Use with other agents](#use-with-other-agents) below.
 
@@ -131,7 +131,7 @@ The skills call MCP servers; each tool configures them separately:
 ## Requirements
 
 - **An agent** — Claude Code, OpenAI Codex, Cursor, GitHub Copilot, or any MCP-capable coding agent (see [Use with other agents](#use-with-other-agents)).
-- **Figma MCP server** (Dev Mode MCP) — for `figma-design-extract`.
+- **Figma MCP server** — for `figma-design-extract`. Figma's own plugin is recommended, because the skill builds on its `figma-design-to-code`.
 - **App-driving tooling** — for `design-fidelity-verify`, a channel that can **evaluate JavaScript in the running app**:
   - **Web:** a browser/Playwright/Chrome MCP that can run JS in the page and screenshot.
   - **Mobile:** [Argent](https://github.com/software-mansion/argent) (recommended), metro-mcp, [agent-device](https://github.com/callstackincubator/agent-device), or another MCP exposing the Metro/CDP eval channel. A `simctl`-only wrapper can capture and place but can't run the numeric pass.

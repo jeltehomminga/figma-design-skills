@@ -1,25 +1,30 @@
 # figma-design-extract
 
-> Get the real design out of Figma — exact tokens, sizes, and structure — into a build-ready spec table, instead of eyeballing a screenshot.
+> Exact values from a Figma node, each with its Figma variable and the matching token in your repo, in one table.
 
-This is the **first** of two composable skills. It reads a Figma node via the Figma MCP and produces a **design-spec table** (`element | property | exact value | repo token | source component`) that becomes your build contract — and the input to [`design-fidelity-verify`](../design-fidelity-verify), which proves the running app matches it.
+This is the **first** of two composable skills. It reads a Figma node through the Figma MCP server and produces a **design-spec table** (`element | property | Figma value | repo token | source component`). The table is the contract for the build and the input to [`design-fidelity-verify`](../design-fidelity-verify), which measures the running app against it.
 
-## What it does
+## Works on top of Figma's own skill
 
-- Resolves the Figma node (handles stale ids, dark-mode mirror pages, token cost).
-- Reads **structured values**, not pixels: `get_variable_defs` (tokens = source of truth), `get_metadata` (sizes/positions), `get_design_context` (structure/auto-layout only), `get_screenshot` (visual reference only — never measured). Reaches for `search_design_system` before concluding no token exists, and `use_figma` (read-only) for unbound gradients that `get_variable_defs` won't return.
-- Maps each Figma variable to **your** design-token system, audits existing components for reuse, and logs design-system drift instead of hardcoding.
-- Converts `letterSpacing` from Figma's **percent** before it reaches the table — `-2` means `-0.02em`, not `-2px`, and reading it literally makes every downstream verify report a false PASS.
+Figma's `figma-design-to-code` skill builds the UI: structure, component reuse, Code Connect, assets. This skill loads it first and adds what it doesn't have:
+
+- **The spec table.** Which value, on which element, from which variable.
+- **Token mapping.** Each Figma variable gets the repo token with the same value. A value without a variable, or without a matching token, is reported and not rounded to something close.
+- **A drift log.** When Figma and your token package disagree, the code keeps the token name and the difference is written down.
+
+It also steers around traps in the MCP responses. `get_variable_defs`, for instance, leaves out the unit of letter spacing, and shows only one value when a paint style and a variable share a name.
 
 ## Requirements
 
-- The **Figma MCP server** (Dev Mode MCP) connected in your client.
-- A frontend repo with some design-token system (Tailwind/NativeWind/Restyle/CSS variables — all shown as adaptable examples).
+- The **Figma MCP server** connected in your client. Figma's plugin is recommended. Without it, the skill reads Figma's guidance from the server itself.
+- A frontend repo with some design-token system (Tailwind, NativeWind, Restyle, CSS variables and theme objects are shown as examples to adapt).
 
 ## Use it
 
-Share a `figma.com/...node-id=...` URL or say "implement this Figma component", "extract the Figma values", or "match the Figma". See [`SKILL.md`](SKILL.md) for the full workflow and [`examples/worked-example.md`](examples/worked-example.md) for a concrete run.
+Ask for the values: "what are the exact colors and spacing in this frame", "map this component to our tokens", "write a spec for this card", "where do our tokens differ from Figma". Add a `figma.com/...node-id=...` URL. For a plain "implement this design", Figma's skill goes first.
 
-This is the **design→code** direction. To push code *into* Figma, use Figma's own `figma-generate-design` skill instead — it ships with the [Figma MCP server](https://developers.figma.com/docs/figma-mcp-server/). The two are complements, not competitors.
+See [`SKILL.md`](SKILL.md) for the workflow and [`examples/worked-example.md`](examples/worked-example.md) for a real run.
 
-> **Tip:** Figma recommends locking the workflow in by adding a `# Figma MCP` rules block to your project's agent rules (`CLAUDE.md` / `AGENTS.md`) — see [Figma's custom-rules docs](https://developers.figma.com/docs/figma-mcp-server/add-custom-rules/).
+This is the **design→code** direction. To put a design *into* Figma, use Figma's own `figma-generate-design` skill, which ships with the [Figma MCP server](https://developers.figma.com/docs/figma-mcp-server/).
+
+> **Tip:** Figma recommends adding a `# Figma MCP` rules block to your project's agent rules (`CLAUDE.md` / `AGENTS.md`). See [Figma's custom-rules docs](https://developers.figma.com/docs/figma-mcp-server/add-custom-rules/).
