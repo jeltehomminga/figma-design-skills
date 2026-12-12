@@ -87,7 +87,7 @@ let regressions = 0
 for (const id of Object.keys(c)) {
   const ce = c[id]
   if (ce.verdict === 'MISSING') {
-    missing.push(`  ! MISSING ${id}: ${ce.property} — selector matched nothing; retarget, do not read as fixed`)
+    missing.push(`  ! MISSING ${id}: ${ce.property} — ${ce.note || 'selector matched nothing'}; retarget, do not read as fixed`)
     continue
   }
   if (ce.verdict === 'VARIANT') {
@@ -128,7 +128,7 @@ section('CHANGED (drift value moved):', changed)
 section('FIXED:', fixed)
 section('PERSISTING (pre-existing — not this change):', persisting)
 section('VARIANT (content-state mismatch — re-pick the Figma node):', variants)
-section('MISSING (selector matched nothing — this run verified less than it looks):', missing)
+section('MISSING (nothing measured — this run verified less than it looks):', missing)
 section('SKIPPED (baseline drift not compared this run):', skipped)
 
 line(

@@ -14,7 +14,7 @@ So: take the measured value, look it up in your design-token package, and report
 
 | Verdict | Meaning | Where the fix lands |
 |---|---|---|
-| **PASS** | Measured value equals the spec value. | — |
+| **PASS** | The element shows the spec's token, or the spec value when the repo has no such token. | — |
 | **DRIFT** | Measured value resolves to a token, but **not the spec's token**. Name *both*. | The component: it reached for the wrong token. |
 | **HARDCODED** | Measured value resolves to **no token at all**. | The component: a literal was typed in. |
 | **VARIANT** | The rendered element is in a **different state** than the Figma node you're comparing against. | Nothing. Re-pick the node. |
@@ -25,6 +25,15 @@ So: take the measured value, look it up in your design-token package, and report
 **`HARDCODED` names none.** `"Card bg: spec surface-0 (#ffffff), app #fdfdfd — resolves to no token"`. Also a one-line fix, but a different one.
 
 A well-tokenized app produces mostly `DRIFT`, not `HARDCODED`. Say which — the ratio tells the team whether they have a discipline problem or a vocabulary problem.
+
+## KNOWN DRIFT: right token, other value
+
+A spec row can read `surface/0 #ffffff` with `bg-surface = #fafafa, KNOWN DRIFT` as its repo token. The repo's value for that token differs from Figma's. What you expect on screen is the repo's value:
+
+- The app shows `#fafafa` → **PASS**. The component uses the right token. Leave it alone.
+- The app shows `#ffffff` → **not a pass**. Someone typed Figma's value in, and the element won't follow when the token is fixed.
+
+Name the token in the report either way. The fix is in the token package, once, for every app. The capture script works this out from your `tokens.json` and prints each such token on every run.
 
 ## VARIANT-match *before* you call drift
 
@@ -79,8 +88,8 @@ Pin the category from the *resolved-style key* you read it from — `paddingLeft
 ```
 
 - `selector` is the CSS selector you gave the web reader. On React Native it is text to find in the component name, `className` or text content. A list must match all of its parts: `["Card", "bg-primary-500"]`.
-- `key` is the style key to read. `width`, `height`, `x` and `y` read the measured box on both platforms.
-- `figmaToken` is the token by its name in *your repo*, so it can be compared with the token the script finds.
+- `key` is the style key to read, spelled as the reader returned it: in React Native `px-4` comes back as `paddingHorizontal`, not as `paddingLeft`. `width`, `height`, `x` and `y` read the measured box on both platforms.
+- `figmaToken` is the token by its name in *your repo*, so it can be compared with the token the script finds. `figmaValue` is Figma's value, also on a `KNOWN DRIFT` row.
 - Set `"verdict": "VARIANT"` on a row whose element is in another state. Every other verdict follows from the measurement.
 - Add `scope` once you have read the source. It stays with the target for the next run.
 
@@ -104,7 +113,7 @@ The third file is what the reader returned. Then:
 node scripts/token-drift-capture.js targets.json tokens.json read.json > current.json
 ```
 
-Shadows and gradients are not compared. The web reader returns `boxShadow` and `backgroundImage` as text for you to read next to the spec.
+Shadows and gradients are not compared. The web reader returns `boxShadow` and `backgroundImage` as text for you to read next to the spec. For an icon, point the selector at the element that has the color and use `stroke` or `fill` as the key.
 
 ## MISSING is an error, not a pass
 

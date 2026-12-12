@@ -19,7 +19,8 @@
 //                      // or text content; a list must match all of its parts
 //       key,           // the style key to read: backgroundColor, gap, fontSize …
 //                      // width / height / x / y read the measured box
-//       figmaToken, figmaValue,        // the spec side, figmaToken by its repo name
+//       figmaToken, figmaValue,        // the spec side: the token by its repo name,
+//                      // and Figma's value, also on a KNOWN DRIFT row
 //       node, component, property,     // copied
 //       scope, note,                   // copied; fill in scope once you know it
 //       verdict                        // only "VARIANT": the element is in another state
@@ -31,6 +32,10 @@
 //   The category follows from the style key, because 16 can be a spacing, a
 //   radius and a font size. Widths and heights use `spacing`. Any other key is
 //   its own category. Letter spacing may also be in em or percent.
+//
+// A row passes when the app shows the repo's value of the spec's token, or
+// Figma's value when the repo has no such token. A token whose two values differ
+// is printed to stderr every run.
 //
 // Exit: 0 = snapshot written · 64 = input that would give wrong verdicts.
 // A MISSING row doesn't fail here; token-drift-diff.js --strict does that.
@@ -56,7 +61,7 @@ const isWeb = meta.channel === 'dom-computed-style'
 const box = { width: 'w', height: 'h', x: 'x', y: 'y' }
 
 function categoryOf(key) {
-  if (/color$/i.test(key)) return 'color'
+  if (/color$|^(stroke|fill)$/i.test(key)) return 'color'
   if (/radius$/i.test(key)) return 'radius'
   if (/^(padding|margin|gap|rowGap|columnGap|width|height)/.test(key)) return 'spacing'
   return key
@@ -117,6 +122,7 @@ function distance(a, b) {
   return a === b ? 0 : Infinity
 }
 
+const tokenDrift = new Set()
 const entries = targets.map(({ selector, key, ...t }) => {
   const category = categoryOf(key)
   const notes = [t.note]
@@ -153,13 +159,22 @@ const entries = targets.map(({ selector, key, ...t }) => {
     .sort((a, b) => a.off - b.off)
   const token = (hits.find((hit) => hit.name === t.figmaToken) || hits[0])?.name
 
+  // The component's job is to use the right token. When the repo's value for that
+  // token differs from Figma's, the repo's value is the one to expect on screen.
+  const own = tokens[category]?.[t.figmaToken]
+  const expected = own === undefined ? spec : comparable(own, category, fontSize)
+  if (distance(expected, spec) > 0.005) {
+    const drift = `${t.figmaToken} is ${own} in the repo, the spec says ${t.figmaValue}`
+    notes.push(drift)
+    tokenDrift.add(drift)
+  }
+
   row.measured = String(category === 'color' ? measured : raw)
   row.measuredToken = token || null
   if (t.verdict === 'VARIANT') row.verdict = 'VARIANT'
-  else if (distance(measured, spec) <= tolerance) row.verdict = 'PASS'
+  else if (distance(measured, expected) <= tolerance) row.verdict = 'PASS'
   else row.verdict = token ? 'DRIFT' : 'HARDCODED'
 
-  if (row.verdict === 'DRIFT' && token === t.figmaToken) notes.push('right token, but its value differs from the spec: fix the token, not the component')
   if (row.verdict === 'HARDCODED' && !box[key] && !tokens[category]) notes.push(`tokens.json has no "${category}" group`)
   return done()
 })
@@ -170,3 +185,4 @@ const count = {}
 for (const e of entries) count[e.verdict] = (count[e.verdict] || 0) + 1
 console.error(`${entries.length} rows: ${Object.entries(count).map(([v, n]) => `${n} ${v}`).join(', ')}`)
 for (const e of entries) if (e.verdict === 'MISSING') console.error(`! MISSING ${e.id}: ${e.note}`)
+for (const drift of tokenDrift) console.error(`! token drift, fix it in the token package: ${drift}`)

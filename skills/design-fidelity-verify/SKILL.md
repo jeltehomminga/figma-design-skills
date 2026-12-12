@@ -76,7 +76,7 @@ Place the app capture beside the Figma reference (`get_screenshot` from the extr
 Read the **actually rendered** values off the live app and compare each against the spec table. **Read your platform's reference file now** (`references/verify-web.md` or `references/verify-mobile.md`) for the exact calls — the discipline is the same:
 
 - Pull the rendered value with the bundled reader (`scripts/web-style-read.js` or `scripts/rn-style-read.js`).
-- **Check state parity first.** If the on-screen element is in a different state than the Figma node you extracted from, stop — that's a `VARIANT`, and every delta below it is noise. Re-pick the node.
+- **Check state parity first.** The spec table's first line names the state and mode it was read in. If the on-screen element is in a different state than the Figma node you extracted from, stop — that's a `VARIANT`, and every delta below it is noise. Re-pick the node.
 - **Walk every row** of the spec table: spec value vs measured value → **verdict + delta**.
 - **Let [`scripts/token-drift-capture.js`](scripts/token-drift-capture.js) do the lookup.** It takes the spec rows, your repo's tokens and the reader's output, and gives every row a verdict and the token it resolves to. You check state parity and fill in `scope`. Input files: [`references/drift-classification.md`](references/drift-classification.md#run-the-capture-script).
 - **Resolve the measured value back to a named token before you label the row.** A bare hex/px delta is not a finding — see [`references/drift-classification.md`](references/drift-classification.md) for the five verdicts (`PASS` · `DRIFT` · `HARDCODED` · `VARIANT` · `MISSING`) and where each one's fix lands.

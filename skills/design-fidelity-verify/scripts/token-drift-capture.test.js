@@ -79,14 +79,23 @@ check('no gap against 0', row('gap', 0, { gap: 'normal' })[0], 'PASS')
 check('no gap against 8', row('gap', 8, { gap: 'normal' }), ['HARDCODED', 'normal', null])
 check('weight as text or number', row('fontWeight', 600), ['PASS', '600', 'font-semibold'])
 check('em token for letter spacing', row('letterSpacing', 0), ['DRIFT', '-0.4', 'tracking-tight'])
+check('px spec for letter spacing', row('letterSpacing', '-0.4px')[0], 'PASS')
+check('icon stroke is a color', row('stroke', '#3366cc', { stroke: '#3060c0' }), ['DRIFT', '#3060c0', 'primary-600'])
 check('percent spec for letter spacing', row('letterSpacing', '-2.5%'), ['PASS', '-0.4', 'tracking-tight'])
 
 // Computed font-family is the whole stack; a spec names one font.
 check('font family', row('fontFamily', 'Inter', { fontFamily: '"Inter", sans-serif' })[0], 'PASS')
 check('other font family', row('fontFamily', 'Inter', { fontFamily: 'Arial, Inter' })[0], 'HARDCODED')
 
-const stale = capture([target('backgroundColor', '#445566', { figmaToken: 'brand' })], web({ backgroundColor: '#112233' })).snapshot.entries[0]
-check('right token, other value', [stale.verdict, stale.measuredToken, /fix the token/.test(stale.note)], ['DRIFT', 'brand', true])
+// KNOWN DRIFT: the repo's `brand` is #112233 and Figma's is #445566. The
+// component is right when it shows the repo's value, and wrong when someone
+// typed Figma's value in.
+const known = (backgroundColor) => capture([target('backgroundColor', '#445566', { figmaToken: 'brand' })], web({ backgroundColor }))
+const right = known('#112233')
+check('known drift, right token', [right.snapshot.entries[0].verdict, right.snapshot.entries[0].measuredToken], ['PASS', 'brand'])
+check('known drift is always named', /brand is #112233 in the repo, the spec says #445566/.test(right.snapshot.entries[0].note) && /brand is/.test(right.err), true)
+check('known drift, Figma value typed in', known('#445566').snapshot.entries[0].verdict, 'HARDCODED')
+check('known drift, other token', known('#3366cc').snapshot.entries[0].verdict, 'DRIFT')
 const many = capture([target('gap', 7)], web({ matches: 3 })).snapshot.entries[0]
 check('says when a selector matched more', /3 elements/.test(many.note), true)
 

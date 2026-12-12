@@ -48,7 +48,7 @@ check('ls normal preserved', t.normalizeLetterSpacing('normal'), 'normal')
 check('ls px', t.normalizeLetterSpacing('-0.36px'), -0.36)
 check('ls zero', t.normalizeLetterSpacing('0px'), 0)
 
-// figmaLetterSpacingToPx — the silent-false-PASS trap: Figma's -2 is a percent.
+// figmaLetterSpacingToPx — for a spec still in percent: -2 means -0.02em.
 check('figma -2% @ 18px', t.figmaLetterSpacingToPx(-2, 18), -0.36)
 check('figma -2% @ 24px', t.figmaLetterSpacingToPx(-2, 24), -0.48)
 check('figma -2% @ 16px', t.figmaLetterSpacingToPx(-2, 16), -0.32)

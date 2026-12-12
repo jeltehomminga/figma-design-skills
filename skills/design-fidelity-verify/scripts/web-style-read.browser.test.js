@@ -32,15 +32,18 @@ const page = `<!doctype html>
   #pill { border-radius: calc(infinity * 1px) }
   #flex { display: flex; gap: 7.5px }
   #nogap { display: flex }
+  #icon { stroke: oklch(0.623 0.214 259.815); fill: none }
+  #grad { background: linear-gradient(#fff4cc, #ffd6a5) }
   #box { width: 100.4px; height: 20px }
 </style>
 <div id="oklch"></div><div id="mix"></div><div id="p3"></div><div id="clear"></div>
 <div id="size"></div><div id="half"></div><div id="pill"></div>
 <div id="flex"></div><div id="nogap"></div><div id="box"></div>
+<svg id="icon"></svg><div id="grad"></div>
 <i class="many"></i><i class="many"></i><i class="many"></i>
 <script src="${pathToFileURL(path.join(__dirname, 'web-style-read.js'))}"></script>
 <script>
-  const ids = ['oklch', 'mix', 'p3', 'clear', 'size', 'half', 'pill', 'flex', 'nogap', 'box']
+  const ids = ['oklch', 'mix', 'p3', 'clear', 'size', 'half', 'pill', 'flex', 'nogap', 'box', 'icon', 'grad']
   const out = JSON.stringify(__webStyleRead([...ids.map((id) => '#' + id), '.many', '#nothing']).nodes)
   document.body.textContent = 'RESULT' + btoa(out) + 'END'
 </script>`
@@ -89,6 +92,10 @@ check('no gap set', read('#nogap').gap, 'normal')
 check('measured box is rounded', read('#box').width, 100)
 check('border width', read('#size').borderWidth, 1)
 check('opacity', read('#size').opacity, 0.5)
+
+check('icon stroke', read('#icon').stroke, '#2b7fff')
+check('icon without fill', read('#icon').fill, 'none')
+check('gradient as text', read('#grad').backgroundImage, 'linear-gradient(rgb(255, 244, 204), rgb(255, 214, 165))')
 
 check('counts every match', read('.many').matches, 3)
 check('one match', read('#box').matches, 1)

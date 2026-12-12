@@ -76,7 +76,7 @@ Each of these silently corrupts a hand-rolled walk:
 
 ### letterSpacing
 
-Figma's `letterSpacing` is a **percent**, not px — see `figma-design-extract` step 2. A spec of `-2` means `-0.02em`, whose rendered value is font-size dependent (18px → `-0.36`). Convert before comparing, or every letterSpacing row is a silent false PASS.
+The spec table has `letterSpacing` in px, and so does the resolved style. Compare them as they are. Only a spec that still has Figma's percent needs converting: `-2%` means `-0.02em`, which at 18px is `-0.36`.
 
 ## Android — CDP is the ONLY style source
 

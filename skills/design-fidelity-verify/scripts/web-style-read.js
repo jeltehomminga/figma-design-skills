@@ -45,9 +45,9 @@
  *     are declared values, so 15.5 against 16 is a real difference. A value that
  *     is not one px length (`50%`, `normal`) stays as text, and a "fully round"
  *     radius is 9999.
- *   - letterSpacing: computed is `"normal"` when unset, never `"0px"`. And the
- *     Figma spec side is a PERCENT (-2 means -0.02em) — convert the spec, not
- *     the measurement. See figma-design-extract step 2.
+ *   - letterSpacing: computed is `"normal"` when unset, never `"0px"`, and px
+ *     otherwise. Compare it with the spec in px. Figma stores percent or px and
+ *     some calls print both without a unit, so a bare -2 can mean -0.02em.
  *   - gap: read on the flex/grid CONTAINER, never the children. A container
  *     that spaces its children with `marginTop` instead of `gap` reports
  *     `gap: "normal"` while looking correct — `gapDrift` below flags exactly
@@ -142,9 +142,8 @@
     return isNaN(n) ? s : Math.round(n * 100) / 100;
   }
 
-  // Figma reports letterSpacing as a percent. -2 means -0.02em, which at
-  // fontSize px renders as (percent/100)*fontSize px. Convert the SPEC side
-  // before comparing it to the measurement.
+  // For a letter spacing that is still in percent: -2 means -0.02em, which at
+  // fontSize px renders as (percent/100)*fontSize px. A spec in px needs none of this.
   function figmaLetterSpacingToPx(percent, fontSizePx) {
     if (percent == null || fontSizePx == null) return null;
     return Math.round((percent / 100) * fontSizePx * 100) / 100;
@@ -182,6 +181,8 @@
       color: normalizeColor(cs.color),
       backgroundColor: normalizeColor(cs.backgroundColor),
       borderColor: normalizeColor(cs.borderTopColor),
+      stroke: normalizeColor(cs.stroke), // svg
+      fill: normalizeColor(cs.fill),
       fontFamily: cs.fontFamily,
       fontSize: exactPx(cs.fontSize),
       fontWeight: String(cs.fontWeight),

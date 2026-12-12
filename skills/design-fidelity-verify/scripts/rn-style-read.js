@@ -80,10 +80,11 @@
  *   argent     debugger-inspect-element { x, y }   -> file:line + props
  *   metro-mcp  inspect_at_point { x, y } / inspect_component
  *
- * Validated live on iOS (simulator) and Android (emulator) with RN 0.85
- * (Fabric / New Architecture), React 19, Hermes, NativeWind v5 (preview), NO
- * platform-specific changes: `measureInWindow` fires synchronously in-eval on
- * both, and output is byte-identical across repeated reads of a static screen.
+ * Run live on the iOS simulator with RN 0.86 (New Architecture), Hermes and
+ * NativeWind v5 (release candidate). The same walk ran on iOS and on an Android
+ * emulator with RN 0.85, without platform-specific changes: `measureInWindow`
+ * fires synchronously in-eval on both, and repeated reads of a static screen
+ * give the same output.
  * ===========================================================================*/
 
 (function installRnStyleRead() {
