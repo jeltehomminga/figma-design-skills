@@ -73,7 +73,7 @@ This card didn't need the call, because step 1 had every size, padding and gap. 
 
 ## Step 4: `use_figma`
 
-One question is left: does the check icon's color have a variable? Step 2 can't say. `primary/500` is in that list, but the CTA already uses it. The icon's stroke, read directly, settles it:
+One question is left: does the check icon's color have a variable? Step 2 can't say. `--color-primary-500` is in that list, but the CTA already uses it. The icon's stroke, read directly, settles it:
 
 ```
 Check icon  stroke #3366cc, no variable
@@ -90,7 +90,7 @@ It came with step 1. The badge sits top left, the price and "/month" share a bas
 | Figma | Repo | Same value? |
 |---|---|---|
 | `surface/0` `#ffffff` | `surface` `#fafafa` | **no: drift** |
-| `primary/500` `#3366cc` | `primary-500` `#3366cc` | yes |
+| `--color-primary-500` `#3366cc` | `primary-500` `#3366cc` | yes |
 | `Heading/M` 18/28, 600 | `text-lg` (18/28) `font-semibold` (600) | yes |
 | −0.36 px at 18 px = −0.02em | `tracking-tight` is −0.025em | **no: no token fits** |
 | `Display/S` 32/40, 700 | `text-3xl` is 30/36, `text-4xl` is 36/40 | **no: no token fits** |
@@ -129,7 +129,7 @@ Feature       | gap           | space/200 8px                            | gap-2
 Feature label | type          | Body/M 14/20 400                         | text-sm font-normal               | <Text>
 Feature label | color         | text/muted #737373                       | text-muted                        | <Text>
 Check icon    | stroke        | #3366cc inside the SVG, NO VARIABLE      | stays in the SVG, ask             | <Icon>
-CTA           | bg            | primary/500 #3366cc                      | bg-primary-500                    | <Button>
+CTA           | bg            | --color-primary-500 #3366cc              | bg-primary-500                    | <Button>
 CTA           | radius        | radius/md 8px                            | rounded-lg                        | <Button>
 CTA           | height        | 48px, NO VARIABLE                        | h-12                              | <Button>
 CTA label     | type          | Label/L 16/24 600                        | text-base font-semibold           | <Button>
@@ -142,7 +142,7 @@ The card width, the badge sizes, the price row gap and the CTA height have no va
 
 1. `text/muted` is both a paint style (`#6b7280`) and a variable (`#737373`). Which one should "/month" use?
 2. No token for the badge gradient, the 32/40 price, or the two letter spacings. New tokens, or should the design move to existing ones?
-3. The check icon has `#3366cc` typed in. Should it follow `primary/500`?
+3. The check icon has `#3366cc` typed in. Should it follow `--color-primary-500`?
 
 **For the drift log:** `surface` is `#fafafa` in the repo and `#ffffff` in Figma.
 
