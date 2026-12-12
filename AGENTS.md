@@ -7,7 +7,7 @@ This repo ships two composable, tool-agnostic skills for **design-to-code fideli
 ## The two skills
 
 - **Extract — `skills/figma-design-extract/SKILL.md`.** Use when implementing UI from a Figma node (a `figma.com` URL, "build this design", "match the Figma"). Read exact values via the Figma MCP (`get_variable_defs` for tokens, `get_metadata` for sizes, `get_design_context` for structure; `get_screenshot` is a visual reference only — never measured). Before concluding a value has no token, check the linked libraries with `search_design_system` (`includeVariables: true`). Map every value to a repo design token; never hardcode. Convert `letterSpacing` from Figma's percent (`-2` means `-0.02em`). Output a design-spec table.
-- **Verify — `skills/design-fidelity-verify/SKILL.md`.** Use when checking a built screen ("verify the design", "is this pixel-perfect", "design QA"). Measure the *rendered* values (web: `getComputedStyle`; mobile: the resolved style off the rendered React fiber over the Metro/CDP eval channel — **not** native view props, which have no introspection channel on Android and return less than the fiber read on iOS Fabric). Walk every spec-table row, classify it, fix highest-severity first, bounded to ~3 iterations, and report residuals honestly. Runnable readers ship in `skills/design-fidelity-verify/scripts/`.
+- **Verify — `skills/design-fidelity-verify/SKILL.md`.** Use when checking a built screen ("verify the design", "is this pixel-perfect", "design QA"). Measure the *rendered* values (web: `getComputedStyle`; mobile: the resolved style off the rendered React fiber over the Metro/CDP eval channel — **not** native view props, which have no introspection channel on Android and return less than the fiber read on iOS Fabric). Walk every spec-table row, classify it, fix highest-severity first, bounded to ~3 iterations, and report residuals honestly. The readers, the token lookup (`token-drift-capture.js`) and the baseline diff ship in `skills/design-fidelity-verify/scripts/`.
 
 ## Core rules (both skills)
 
@@ -16,7 +16,7 @@ This repo ships two composable, tool-agnostic skills for **design-to-code fideli
 - Tag each drift `theme-level` (one upstream, cross-app fix) or `component-level` (fix here). Never patch a theme default locally.
 - Reuse existing components before scaffolding new ones.
 - Prove a match by **measuring** rendered values, not glancing; cap the fix loop at ~3 iterations and report residuals honestly.
-- Compare box/position values with a ±1px tolerance — rendered rects are fractional.
+- Allow ±1px on the measured box only (width, height, x, y) — rendered rects are fractional. Gap, padding, font size and radius compare exactly.
 
 ## Scope boundary
 

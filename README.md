@@ -22,7 +22,7 @@ Most "is it pixel-perfect?" checks fail the same two ways: the design is read of
 | Skill | One-liner |
 |-------|-----------|
 | **[figma-design-extract](skills/figma-design-extract)** | Pull exact tokens, sizes, and structure out of a Figma node via the Figma MCP into a build-ready **design-spec table** — `element \| property \| Figma exact value \| repo token \| source component`. Maps each Figma variable to *your* design tokens; logs drift instead of hardcoding. |
-| **[design-fidelity-verify](skills/design-fidelity-verify)** | Run a bounded **vision + numeric loop** (~3 iterations) that reads the *actually rendered* values off the live app and classifies every spec row. Works for **web** (`getComputedStyle`) and **mobile** (the resolved style off the rendered React fiber, over Metro/CDP). Ships runnable readers. |
+| **[design-fidelity-verify](skills/design-fidelity-verify)** | Run a bounded **vision + numeric loop** (~3 iterations) that reads the *actually rendered* values off the live app and classifies every spec row. Works for **web** (`getComputedStyle`) and **mobile** (the resolved style off the rendered React fiber, over Metro/CDP). Ships the readers, the token lookup and a baseline diff as scripts. |
 
 They compose: `figma-design-extract` produces the spec table; `design-fidelity-verify` consumes it. Use either alone, or together for a full design→code→verified pipeline.
 

@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Validate skill manifests
         run: |
@@ -35,8 +35,13 @@ jobs:
           exit $fail
         shell: bash
 
-      - name: Unit-test the web reader normalizers
-        run: node skills/design-fidelity-verify/scripts/web-style-read.test.js
-
-      - name: Test the drift-diff exit contract
-        run: node skills/design-fidelity-verify/scripts/token-drift-diff.test.js
+      - name: Test bundled scripts
+        run: |
+          # web-style-read.browser.test.js uses the Chrome on the runner image.
+          fail=0
+          while IFS= read -r f; do
+            echo "→ $f"
+            node "$f" || fail=1
+          done < <(find skills -name '*.test.js')
+          exit $fail
+        shell: bash

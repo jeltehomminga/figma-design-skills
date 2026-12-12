@@ -30,17 +30,21 @@ Paste [`../scripts/web-style-read.js`](../scripts/web-style-read.js) into the pa
 JSON.stringify(__webStyleRead(['[data-testid="pricing-card"]', '[data-testid="pricing-card"] h3']))
 ```
 
-It returns, per selector, the normalized rendered style (`color` and `backgroundColor` already converted to hex, box values rounded to the nearest px) plus the raw values so you can audit the normalization. The same file runs in plain node as a module, which is how its normalizers are unit-tested.
+It returns, per selector, the normalized rendered style (colors converted to hex, the measured box rounded to the nearest px, everything else exact) plus the raw values so you can audit the normalization. Each selector reads its first match; `matches` says how many there were, so narrow the selector when it is more than one.
 
 Then for each spec-table row — classify with [`drift-classification.md`](drift-classification.md), not a bare delta:
 
-- **Color:** computed colors come back as `rgb()` / `rgba()`. The reader converts to hex before you compare; `#3366cc` vs `rgb(51,102,204)` is a match, `rgb(51,102,200)` is not. A fully transparent `rgba(0,0,0,0)` normalizes to `transparent`, which is *not* the same finding as a wrong color.
-- **Spacing / radius / font-size:** compare the `px` numbers directly to the spec.
+- **Color:** computed colors come back as `rgb()`, or in their own notation when the source uses `oklch()`, `lab()`, `color()` or `color-mix()`. Tailwind v4's default palette is oklch. The reader converts all of them to sRGB hex before you compare; `#3366cc` vs `rgb(51,102,204)` is a match, `rgb(51,102,200)` is not. A fully transparent `rgba(0,0,0,0)` normalizes to `transparent`, which is *not* the same finding as a wrong color.
+- **Spacing / radius / font-size:** compare the `px` numbers directly to the spec, exactly. The reader doesn't round them, so 15.5 against 16 is a real difference.
 - **Gap:** read `gap` (or `rowGap` / `columnGap`) on the flex/grid *container*, not the children. **A named drift pattern:** a `Stack` / `Box` that spaces its children with `marginTop` instead of `gap` reports `gap: "normal"` while looking correct. The reader flags this.
 - **Sizing / placement:** use `getBoundingClientRect()` width/height and x/y.
-- **Tolerance:** `getBoundingClientRect()` returns *fractional* pixels (zoom / devicePixelRatio / sub-pixel layout), so a literal `123.5 === 124` check produces noisy FAILs. Compare box/position values with a small tolerance — the reader rounds to the nearest px; allow ±1px. Apply the same rounding to spacing/gap deltas.
+- **Tolerance:** `getBoundingClientRect()` returns *fractional* pixels (zoom / devicePixelRatio / sub-pixel layout), so a literal `123.5 === 124` check produces noisy FAILs. The reader rounds width, height, x and y to the nearest px; allow ±1px on those four. Gap and padding are declared values and get no tolerance.
 - **letterSpacing:** Figma's value is a **percent**, the computed value is px — see `figma-design-extract` step 2. Convert the spec side before comparing, or every letterSpacing row is a silent false PASS. Note computed `letterSpacing` is the string `"normal"` when unset, not `"0px"`.
-- **Token check (bonus):** if your app exposes CSS custom properties, read `getComputedStyle(document.documentElement).getPropertyValue('--primary-500')` and confirm the element actually resolved to the *token*, not a hardcoded literal. This is the cheap version of the reverse-lookup that turns a `FAIL` into a `DRIFT` vs `HARDCODED` verdict.
+- **Inside strokes and borders:** a Figma stroke set to *inside* takes no layout space, while a CSS border adds its width on every side. A box that is 2px too large with a 1px border is this difference. Report it once as systematic; don't shave the padding to hide it.
+- **Stroked icons:** an icon drawn with a stroke renders at path size plus stroke. Compare rendered box to rendered box, not to the path size.
+- **Focus styles:** `el.focus()` doesn't set `:focus-visible`. Press a real Tab, then read.
+- **Colors come from computed style only.** A screenshot is color-managed, so its pixels read back as a slightly different color.
+- **Token check (bonus):** if your app exposes CSS custom properties, read `getComputedStyle(document.documentElement).getPropertyValue('--primary-500')` and confirm the element actually resolved to the *token*, not a hardcoded literal. The capture script does this lookup for every row; this is the quick check for a single one.
 
 ## Graceful degradation
 

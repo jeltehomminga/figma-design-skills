@@ -49,13 +49,68 @@ How to tell: read the source. If the property is set nowhere in the component an
 
 `16` is a spacing token **and** a fontSize token **and** a border radius. Reverse-lookup on the bare number and you'll match the wrong one, then report a `DRIFT` against a token nobody used.
 
-Pin the category from the *resolved-style key* you read it from — `paddingLeft` → spacing, `fontSize` → fontSize, `borderRadius` → radius — and search only that category.
+Pin the category from the *resolved-style key* you read it from — `paddingLeft` → spacing, `fontSize` → fontSize, `borderRadius` → radius — and search only that category. The capture script below does this for you.
+
+## Run the capture script
+
+[`../scripts/token-drift-capture.js`](../scripts/token-drift-capture.js) does the lookup and the comparison for every row. It needs three files.
+
+`targets.json`, one entry per spec-table row:
+
+```json
+{
+  "label": "pricing-page",
+  "route": "/pricing",
+  "viewport": "1280x800",
+  "figmaFile": "AbC123",
+  "targets": [
+    {
+      "id": "cta.bg",
+      "selector": "[data-testid=pricing-cta]",
+      "key": "backgroundColor",
+      "node": "210:540",
+      "component": "PricingCTA",
+      "property": "background color",
+      "figmaToken": "primary-500",
+      "figmaValue": "#3366cc"
+    }
+  ]
+}
+```
+
+- `selector` is the CSS selector you gave the web reader. On React Native it is text to find in the component name, `className` or text content. A list must match all of its parts: `["Card", "bg-primary-500"]`.
+- `key` is the style key to read. `width`, `height`, `x` and `y` read the measured box on both platforms.
+- `figmaToken` is the token by its name in *your repo*, so it can be compared with the token the script finds.
+- Set `"verdict": "VARIANT"` on a row whose element is in another state. Every other verdict follows from the measurement.
+- Add `scope` once you have read the source. It stays with the target for the next run.
+
+`tokens.json`, your repo's tokens, flat per category, in px or hex:
+
+```json
+{
+  "color": { "primary-500": "#3366cc", "primary-600": "#3060c0" },
+  "spacing": { "space-2": 8, "space-3": 12 },
+  "radius": { "rounded-md": 6, "rounded-lg": 8 },
+  "fontSize": { "text-lg": 18 },
+  "fontWeight": { "font-normal": 400, "font-semibold": 600 }
+}
+```
+
+Build it from your theme file or token package, with the values the app really uses: `1rem` is 16 px on the web by default, and 14 in NativeWind. The script stops on `rem`, `var()` or `oklch()`, because a token it can't read would turn rows into a false `HARDCODED`. In the page, `__webStyleReadInternals.normalizeColor("oklch(…)")` gives the hex.
+
+The third file is what the reader returned. Then:
+
+```bash
+node scripts/token-drift-capture.js targets.json tokens.json read.json > current.json
+```
+
+Shadows and gradients are not compared. The web reader returns `boxShadow` and `backgroundImage` as text for you to read next to the spec.
 
 ## MISSING is an error, not a pass
 
 If a selector matches nothing, the row is `MISSING`. Never let it fall through as `PASS`, and never let it silently vanish from the report.
 
-The specific trap: on a re-verify against a baseline, a `MISSING` row makes the differ see a drift in the baseline and nothing in the current run — which reads as **`FIXED`**. You then close a bug that is still there, because you renamed a class.
+The specific trap: you rename a class, the row no longer matches, and the drift it used to report is gone from the output. It looks **fixed**, and you close a bug that is still there. The differ lists such a row as `SKIPPED`, never as `FIXED`.
 
 Treat `MISSING` as "retarget your selector and run again." A run with any `MISSING` row has not verified the screen. If you're gating CI, fail the run.
 
@@ -84,7 +139,7 @@ The same classification serializes into a snapshot so the *next* run can tell **
   "route": "/pricing",
   "viewport": "1280x800",
   "figmaFile": "AbC123",
-  "capturedFrom": "scripts/web-style-read.js",
+  "capturedFrom": "dom-computed-style",
   "entries": [
     {
       "id": "cta.bg",
@@ -97,7 +152,7 @@ The same classification serializes into a snapshot so the *next* run can tell **
       "measuredToken": "primary-600",
       "verdict": "DRIFT",
       "scope": "component-level",
-      "note": ""
+      "note": "selector matched 2 elements, the first was read"
     }
   ]
 }
@@ -113,7 +168,7 @@ Then [`../scripts/token-drift-diff.js`](../scripts/token-drift-diff.js) compares
 | **CHANGED** | Drift in both, but the measured value moved. | `0` |
 | **PERSISTING** | Drift in both, unchanged. Pre-existing; not introduced by this change. | `0` |
 | **FIXED** | Drift in the baseline, `PASS` now. | `0` |
-| **SKIPPED** | In the baseline, absent from this run's targets. | `0` |
+| **SKIPPED** | Drift in the baseline that this run didn't compare: not targeted, `MISSING` or `VARIANT`. Not a fix. | `0` |
 | **VARIANT** | Rendered state ≠ the Figma node. Informational — re-pick the node. | `0` |
 | **MISSING** | Targeted, matched nothing. | `3` under `--strict` |
 
@@ -123,6 +178,6 @@ Without a baseline, every fidelity run re-reports the app's existing drift as no
 
 **Three rules for living with a baseline:**
 
-1. **Seed it by *running* the capturer, never by hand.** Measured numerics come back bare — `"14"`, not `"14px"`. A hand-typed value diffs spuriously forever.
-2. **`--strict` before you re-baseline.** A `MISSING` row silently converts a real drift into a `FIXED`. Fail on it.
-3. **After a fidelity fix lands, flip that entry to `PASS`** and commit the updated baseline — otherwise the next run reports your fix as pre-existing drift, forever.
+1. **Write it with the capture script, never by hand.** Measured numbers come back bare — `"14"`, not `"14px"`. A hand-typed value never matches.
+2. **`--strict` before you re-baseline.** A `MISSING` row drops the drift it stood for from the baseline, and a later run then reports that old drift as yours. Fail on it.
+3. **After a fidelity fix lands, capture again and commit the new baseline.** With the old one, the same drift coming back reads as `PERSISTING`, and nobody sees the regression.

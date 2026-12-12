@@ -53,7 +53,7 @@ This is the rigor a screenshot can't give you. The **primary** mobile channel is
       JSON.stringify(globalThis.__rnStyleRead({ targets: ["rounded-lg", "text-primary-500"], maxNodes: 250 }))
 ```
 
-Then **walk every spec-table row** → spec value vs measured value → verdict + delta. Classify each row per [`drift-classification.md`](drift-classification.md); a bare hex/px delta is not a finding.
+Then **walk every spec-table row** → spec value vs measured value → verdict + delta. Save the returned JSON and let the [capture script](drift-classification.md#run-the-capture-script) name the tokens and the verdicts; a bare hex/px delta is not a finding.
 
 ### Gotchas the reader already handles (and why)
 
@@ -66,6 +66,7 @@ Each of these silently corrupts a hand-rolled walk:
 - **`fontWeight` may be the number `600` or the string `"600"`.** The reader normalizes to a string.
 - **`rounded-full` surfaces as a huge sentinel radius**, not `9999`. Normalized.
 - **The fiber walk includes other mounted tabs.** Disambiguate by text, rect, or route — not by className alone.
+- **Nodes come back in document order**, so the first match is the first on screen.
 - **Multiple devtools renderers** may be registered; the reader picks the app's.
 
 ### Two perf levers
