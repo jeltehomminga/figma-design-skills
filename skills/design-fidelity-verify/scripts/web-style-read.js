@@ -4,10 +4,8 @@
  *
  * WHAT IT DOES
  *   Reads the *resolved, post-cascade* style off live DOM elements — the
- *   rendered truth, not the source. Colors come back normalized to hex, the
- *   measured box rounded to the nearest px, everything else exact. The raw
- *   computed strings are kept alongside so you can audit the normalization
- *   instead of trusting it.
+ *   rendered truth, not the source. The raw computed strings are kept alongside
+ *   so you can audit the normalization instead of trusting it.
  *
  * HOW TO RUN IT
  *   Paste this whole file into the page once (Playwright `page.evaluate`, or
@@ -39,15 +37,10 @@
  *     Fully transparent normalizes to `transparent` — "no background" is a
  *     different finding from "wrong background".
  *   - width / height / x / y: getBoundingClientRect() returns FRACTIONAL px
- *     (sub-pixel layout, zoom, devicePixelRatio). `123.5 === 124` produces noisy
- *     FAILs, so these are rounded. Allow ±1px on top when you compare.
- *   - font size, line height, radius, padding, gap: exact, never rounded. These
- *     are declared values, so 15.5 against 16 is a real difference. A value that
- *     is not one px length (`50%`, `normal`) stays as text, and a "fully round"
- *     radius is 9999.
- *   - letterSpacing: computed is `"normal"` when unset, never `"0px"`, and px
- *     otherwise. Compare it with the spec in px. Figma stores percent or px and
- *     some calls print both without a unit, so a bare -2 can mean -0.02em.
+ *     (sub-pixel layout, zoom, devicePixelRatio), so these are rounded to the
+ *     nearest px. `raw.rect` has the exact numbers.
+ *   - every other length: exact, never rounded. A value that is not one px length
+ *     (`50%`, `normal`) stays as text, and a "fully round" radius is 9999.
  *   - gap: read on the flex/grid CONTAINER, never the children. A container
  *     that spaces its children with `marginTop` instead of `gap` reports
  *     `gap: "normal"` while looking correct — `gapDrift` below flags exactly
@@ -91,17 +84,15 @@
     if (typeof document === "undefined") return s;
     var alpha = s.match(/\s*\/\s*([\d.]+%?)\s*\)$/);
     var opaque = alpha ? s.slice(0, alpha.index) + ")" : s;
-    var ctx = document.createElement("canvas").getContext("2d");
-    // A canvas keeps its old fillStyle when it can't read the new one, so start
-    // from two different colors: a real value wins over both.
-    ctx.fillStyle = "#fff";
+    var canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    var ctx = canvas.getContext("2d");
+    // A canvas keeps its old fillStyle when it can't read the new one.
+    ctx.fillStyle = "transparent";
     ctx.fillStyle = opaque;
-    var fromWhite = ctx.fillStyle;
-    ctx.fillStyle = "#000";
-    ctx.fillStyle = opaque;
-    if (ctx.fillStyle !== fromWhite) return s;
     ctx.fillRect(0, 0, 1, 1);
     var px = ctx.getImageData(0, 0, 1, 1).data;
+    if (px[3] === 0) return s;
     return tidyHex("#" + hexByte(px[0]) + hexByte(px[1]) + hexByte(px[2]) + (alpha ? alphaByte(alpha[1]) : hexByte(px[3])));
   }
 
@@ -130,23 +121,6 @@
     var n = typeof v === "number" ? v : parseFloat(v);
     if (isNaN(n)) return null;
     return Math.round(n);
-  }
-
-  // Computed letterSpacing is "normal" when unset, not "0px". Keep that distinction:
-  // "normal" is "the font decides", 0 is "explicitly none".
-  function normalizeLetterSpacing(v) {
-    if (v == null) return null;
-    var s = String(v).trim();
-    if (s === "normal") return "normal";
-    var n = parseFloat(s);
-    return isNaN(n) ? s : Math.round(n * 100) / 100;
-  }
-
-  // For a letter spacing that is still in percent: -2 means -0.02em, which at
-  // fontSize px renders as (percent/100)*fontSize px. A spec in px needs none of this.
-  function figmaLetterSpacingToPx(percent, fontSizePx) {
-    if (percent == null || fontSizePx == null) return null;
-    return Math.round((percent / 100) * fontSizePx * 100) / 100;
   }
 
   // A container that has no `gap` but whose children carry a uniform non-zero
@@ -187,7 +161,7 @@
       fontSize: exactPx(cs.fontSize),
       fontWeight: String(cs.fontWeight),
       lineHeight: exactPx(cs.lineHeight),
-      letterSpacing: normalizeLetterSpacing(cs.letterSpacing),
+      letterSpacing: exactPx(cs.letterSpacing),
       borderRadius: radius > 9999 ? 9999 : radius,
       borderWidth: exactPx(cs.borderTopWidth),
       paddingTop: exactPx(cs.paddingTop),
@@ -198,7 +172,7 @@
       columnGap: exactPx(cs.columnGap),
       opacity: Number(cs.opacity),
       boxShadow: cs.boxShadow,
-      backgroundImage: cs.backgroundImage,
+      backgroundImage: cs.backgroundImage.replace(/url\("data:[^"]*"\)/g, 'url("data:")'),
       width: roundPx(r.width),
       height: roundPx(r.height),
       x: roundPx(r.x),
@@ -239,8 +213,6 @@
     normalizeColor: normalizeColor,
     exactPx: exactPx,
     roundPx: roundPx,
-    normalizeLetterSpacing: normalizeLetterSpacing,
-    figmaLetterSpacingToPx: figmaLetterSpacingToPx,
     detectGapDrift: detectGapDrift,
   };
 });

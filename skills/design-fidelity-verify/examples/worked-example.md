@@ -56,10 +56,10 @@ Both failures are `DRIFT`, not `HARDCODED` — the component reached for a real 
 **B5 numeric pass** — installed `scripts/rn-style-read.js` once, then:
 
 ```js
-JSON.stringify(__rnStyleRead({ targets: ["rounded-xl", "bg-primary-500", "text-lg"], maxNodes: 250 }))
+JSON.stringify(__rnStyleRead({ targets: ["pricing-card", "plan-name", "pricing-cta", "feature-list"], maxNodes: 250 }))
 ```
 
-The fiber read returns the resolved style *and* an absolute rect for each host node — colors already hex, `fontWeight` normalized to a string. No native devtools injection required, so the "injection won't attach" problem never arises.
+Those are the elements' `testID`s. The fiber read returns the resolved style *and* an absolute rect for each host node — colors already hex, `fontWeight` normalized to a string. No native devtools injection required, so the "injection won't attach" problem never arises.
 
 **One thing about this repo matters for the last two rows below.** The web app maps the design's `8px` gap to Tailwind's `gap-2` (a `rem`-16 scale, so `gap-2` = 8px — correct). This React Native app uses a **named** spacing scale where `8` is `gap-xsmall`; its numeric NativeWind classes resolve through the default `inlineRem` of **14**, so `gap-2` here is `7px`, not `8`, and `h-12` is `42`, not `48`. Radii are set in px in its config, so `rounded-xl` is `12` on both. Same design value, different token in each stack — exactly the kind of thing `figma-design-extract`'s [`stack-mapping.md`](../../figma-design-extract/references/stack-mapping.md) warns to check per repo. The generic spec table said `gap-2`; on this stack that's a bug, and verify is what catches it.
 

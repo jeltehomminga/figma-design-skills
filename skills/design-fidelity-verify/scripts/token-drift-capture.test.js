@@ -7,6 +7,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const assert = require('node:assert')
+const test = require('node:test')
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capture-'))
 const script = (name) => path.join(__dirname, name)
@@ -16,16 +17,7 @@ function save(name, data) {
   return f
 }
 
-let failed = 0
-function check(label, got, want) {
-  try {
-    assert.deepStrictEqual(got, want)
-    console.log(`PASS  ${label}`)
-  } catch (e) {
-    failed++
-    console.log(`FAIL  ${label} — got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
-  }
-}
+const check = (label, got, want) => test(label, () => assert.deepStrictEqual(got, want))
 
 const tokens = {
   color: { 'primary-500': '#3366cc', 'primary-600': 'rgb(48, 96, 192)', 'brand': '#112233' },
@@ -34,6 +26,7 @@ const tokens = {
   fontSize: { 'text-base': 16, 'text-lg': 18 },
   fontWeight: { 'font-normal': 400, 'font-semibold': '600' },
   letterSpacing: { 'tracking-tight': '-0.025em' },
+  lineHeight: { 'leading-tight': 1.25, 'leading-6': 24 },
 }
 
 function capture(targets, read, tokenMap = tokens) {
@@ -43,12 +36,15 @@ function capture(targets, read, tokenMap = tokens) {
     save('tokens.json', tokenMap),
     save('read.json', read),
   ], { encoding: 'utf8' })
-  return { status: run.status, err: run.stderr, snapshot: run.status === 0 ? JSON.parse(run.stdout) : null }
+  return { status: run.status, snapshot: run.status === 0 ? JSON.parse(run.stdout) : null }
 }
 
 const webNode = { selector: '.cta', matches: 1, backgroundColor: '#3366cc', paddingTop: 16, borderRadius: 16, fontSize: 16,
   fontWeight: '600', gap: 7, height: 47, letterSpacing: -0.4, lineHeight: 'normal' }
-const web = (node) => ({ meta: { channel: 'dom-computed-style' }, nodes: [{ ...webNode, ...node }] })
+const web = (node) => {
+  const n = { ...webNode, ...node }
+  return { meta: { channel: 'dom-computed-style' }, nodes: [{ ...n, raw: { rect: { x: 0, y: 0, width: 100, height: n.height } } }] }
+}
 const target = (key, figmaValue, rest) => ({ id: `cta.${key}`, selector: '.cta', key, property: key, figmaValue, ...rest })
 // One row in, the parts that matter out.
 function row(key, figmaValue, node, rest, tokenMap) {
@@ -70,7 +66,7 @@ check('16 as font size', row('fontSize', '18px'), ['DRIFT', '16', 'text-base'])
 
 // ±1px belongs to the measured box. Declared values compare exactly.
 check('height 47 for 48', row('height', 48), ['PASS', '47', null])
-check('height 46 for 48', row('height', 48, { height: 46 }), ['HARDCODED', '46', null])
+check('height 46.5 for 48', row('height', 48, { height: 46.5 }), ['HARDCODED', '46.5', null])
 check('a rounded box still finds its token', row('height', 48, { height: 39 }), ['DRIFT', '39', 'h-11'])
 check('gap 7 for 8', row('gap', 8), ['HARDCODED', '7', null])
 check('float noise is not drift', row('gap', 5.6, { gap: 5.6000000000000005 })[0], 'PASS')
@@ -81,6 +77,9 @@ check('weight as text or number', row('fontWeight', 600), ['PASS', '600', 'font-
 check('em token for letter spacing', row('letterSpacing', 0), ['DRIFT', '-0.4', 'tracking-tight'])
 check('px spec for letter spacing', row('letterSpacing', '-0.4px')[0], 'PASS')
 check('icon stroke is a color', row('stroke', '#3366cc', { stroke: '#3060c0' }), ['DRIFT', '#3060c0', 'primary-600'])
+check('letter spacing written with two decimals', row('letterSpacing', '-0.37px', { letterSpacing: -0.375 })[0], 'PASS')
+check('multiple for line height', row('lineHeight', 20, { lineHeight: 20 }), ['PASS', '20', 'leading-tight'])
+check('percent spec for line height', row('lineHeight', '150%', { lineHeight: 24 }), ['PASS', '24', 'leading-6'])
 check('percent spec for letter spacing', row('letterSpacing', '-2.5%'), ['PASS', '-0.4', 'tracking-tight'])
 
 // Computed font-family is the whole stack; a spec names one font.
@@ -90,20 +89,22 @@ check('other font family', row('fontFamily', 'Inter', { fontFamily: 'Arial, Inte
 // KNOWN DRIFT: the repo's `brand` is #112233 and Figma's is #445566. The
 // component is right when it shows the repo's value, and wrong when someone
 // typed Figma's value in.
-const known = (backgroundColor) => capture([target('backgroundColor', '#445566', { figmaToken: 'brand' })], web({ backgroundColor }))
-const right = known('#112233')
-check('known drift, right token', [right.snapshot.entries[0].verdict, right.snapshot.entries[0].measuredToken], ['PASS', 'brand'])
-check('known drift is always named', /brand is #112233 in the repo, the spec says #445566/.test(right.snapshot.entries[0].note) && /brand is/.test(right.err), true)
-check('known drift, Figma value typed in', known('#445566').snapshot.entries[0].verdict, 'HARDCODED')
-check('known drift, other token', known('#3366cc').snapshot.entries[0].verdict, 'DRIFT')
+const brand = (backgroundColor, knownDrift) =>
+  capture([target('backgroundColor', '#445566', { figmaToken: 'brand', knownDrift })], web({ backgroundColor })).snapshot.entries[0]
+check('known drift, right token', [brand('#112233', true).verdict, brand('#112233', true).measuredToken], ['PASS', 'brand'])
+check('known drift is still named', /brand is #112233 in the repo and #445566 in the spec/.test(brand('#112233', true).note), true)
+check('known drift, Figma value typed in', brand('#445566', true).verdict, 'HARDCODED')
+check('known drift, other token', brand('#3366cc', true).verdict, 'DRIFT')
+// Without the mark it is a finding: a token package that changed must not pass.
+check('unmarked token drift', [brand('#112233').verdict, brand('#112233').scope], ['DRIFT', 'theme-level'])
 const many = capture([target('gap', 7)], web({ matches: 3 })).snapshot.entries[0]
 check('says when a selector matched more', /3 elements/.test(many.note), true)
 
 // React Native: same targets file, values from the fiber read.
-const rnNode = (text, style, rect) => ({ componentName: 'Card', className: 'rounded-lg p-4', text, style, rect })
+const rnNode = (text, style, rect, testID) => ({ testID, componentName: 'Card', className: 'rounded-lg p-4', text, style, rect })
 const rn = { meta: { channel: 'cdp-fiber', dropped: 0 }, nodes: [
   rnNode(null, { backgroundColor: '#3060c0' }, { x: 0, y: 0, w: 343, h: 47.6 }),
-  rnNode('Pro', { color: '#3366cc' }, { x: 0, y: 0, w: 50, h: 20 }),
+  rnNode('Pro', { color: '#3366cc' }, { x: 0, y: 0, w: 50, h: 20 }, 'plan-name'),
   rnNode('Plus', { color: '#112233' }, { x: 0, y: 0, w: 50, h: 20 }),
 ] }
 const rnRows = capture([
@@ -111,13 +112,16 @@ const rnRows = capture([
   { id: 'card.height', selector: ['Card', 'p-4'], key: 'height', figmaValue: 48 },
   { id: 'plus.color', selector: ['Card', 'Plus'], key: 'color', figmaValue: '#112233' },
   { id: 'any.color', selector: 'Card', key: 'color', figmaValue: '#3366cc' },
+  { id: 'plan.color', selector: 'plan-name', key: 'color', figmaValue: '#3366cc' },
   { id: 'card.gap', selector: 'Card', key: 'gap', figmaValue: 8 },
 ], rn).snapshot.entries
 const noSize = { ...rn, nodes: [rnNode('Pro', { letterSpacing: -0.3 }, null)] }
 check('percent spec without a font size', capture([{ id: 'a', selector: 'Pro', key: 'letterSpacing', figmaValue: '-2%' }], noSize).snapshot.entries[0].verdict, 'MISSING')
-check('rn verdicts', rnRows.map((e) => e.verdict), ['DRIFT', 'PASS', 'PASS', 'PASS', 'MISSING'])
+const notPainted = { ...rn, nodes: [rnNode('Pro', { color: 'rgb(51 102 204 / 50%)' }, null)] }
+check('rn color that is not painted', capture([{ id: 'a', selector: 'Pro', key: 'color', figmaValue: '#3366cc80' }], notPainted).snapshot.entries[0].verdict, 'MISSING')
+check('rn verdicts', rnRows.map((e) => e.verdict), ['DRIFT', 'PASS', 'PASS', 'PASS', 'PASS', 'MISSING'])
 check('rn says when matches disagree', /2 different values/.test(rnRows[3].note), true)
-check('rn says what is missing', /none has "gap"/.test(rnRows[4].note), true)
+check('rn says what is missing', /none has "gap"/.test(rnRows[5].note), true)
 check('a reader result saved as a JSON string', capture([target('gap', 7)], JSON.stringify(web())).status, 0)
 
 // Input that would turn into wrong verdicts stops the run.
@@ -126,6 +130,7 @@ stops('reader error', [target('gap', 8)], { meta: { error: 'no hook' }, nodes: [
 stops('duplicate id', [target('gap', 8), target('gap', 8)], web())
 stops('target without a spec value', [target('gap')], web())
 stops('verdict the script has to decide', [target('gap', 8, { verdict: 'PASS' })], web())
+stops('known drift without a repo token', [target('gap', 8, { figmaToken: 'nope', knownDrift: true })], web())
 stops('rem token', [target('gap', 8)], web(), { spacing: { a: '0.5rem' } })
 stops('var() token', [target('gap', 8)], web(), { spacing: { a: 'var(--x)' } })
 stops('oklch token', [target('color', '#3366cc')], web(), { color: { a: 'oklch(0.6 0.2 260)' } })
@@ -138,8 +143,7 @@ const targets = [target('backgroundColor', '#3366cc', { figmaToken: 'primary-500
 const before = save('before.json', capture(targets, web()).snapshot)
 const after = save('after.json', capture(targets, web({ backgroundColor: '#3060c0' })).snapshot)
 check('same run: nothing new', diff(before, before).status, 0)
-check('changed run: one NEW', [diff(before, after).status, /1 NEW drift. 1 pre-existing/.test(diff(before, after).stdout)], [1, true])
+const changed = diff(before, after)
+check('changed run: one NEW', [changed.status, /1 NEW drift. 1 pre-existing/.test(changed.stdout)], [1, true])
 
 fs.rmSync(dir, { recursive: true, force: true })
-console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`)
-process.exit(failed === 0 ? 0 : 1)

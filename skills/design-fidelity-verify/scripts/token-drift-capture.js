@@ -10,39 +10,15 @@
 // Usage:
 //   token-drift-capture.js <targets.json> <tokens.json> <reader-output.json> > current.json
 //
-// targets.json — one row per spec-table row. Everything outside `targets` is
-// copied to the snapshot.
-//   { label, route, viewport, figmaFile, targets: [ {
-//       id,            // stable key, "<element>.<property>"
-//       selector,      // web: the CSS selector you gave the reader
-//                      // React Native: text to find in component name, className
-//                      // or text content; a list must match all of its parts
-//       key,           // the style key to read: backgroundColor, gap, fontSize …
-//                      // width / height / x / y read the measured box
-//       figmaToken, figmaValue,        // the spec side: the token by its repo name,
-//                      // and Figma's value, also on a KNOWN DRIFT row
-//       node, component, property,     // copied
-//       scope, note,                   // copied; fill in scope once you know it
-//       verdict                        // only "VARIANT": the element is in another state
-//   } ] }
-//
-// tokens.json — your repo's tokens, flat per category, values in px or hex:
-//   { color: { "primary-500": "#3366cc" }, spacing: { "space-2": 8 }, radius: {},
-//     fontSize: {}, fontWeight: {}, lineHeight: {}, letterSpacing: {} }
-//   The category follows from the style key, because 16 can be a spacing, a
-//   radius and a font size. Widths and heights use `spacing`. Any other key is
-//   its own category. Letter spacing may also be in em or percent.
-//
-// A row passes when the app shows the repo's value of the spec's token, or
-// Figma's value when the repo has no such token. A token whose two values differ
-// is printed to stderr every run.
+// The three files are described, with examples, in
+// ../references/drift-classification.md, "Run the capture script".
 //
 // Exit: 0 = snapshot written · 64 = input that would give wrong verdicts.
 // A MISSING row doesn't fail here; token-drift-diff.js --strict does that.
 // =============================================================================
 
 const fs = require('node:fs')
-const { normalizeColor, figmaLetterSpacingToPx } = require('./web-style-read.js')
+const { normalizeColor } = require('./web-style-read.js')
 
 function stop(message) {
   console.error(message)
@@ -53,11 +29,16 @@ const files = process.argv.slice(2)
 if (files.length !== 3) stop('usage: token-drift-capture.js <targets.json> <tokens.json> <reader-output.json>')
 const [{ targets = [], ...header }, tokens, saved] = files.map((f) => JSON.parse(fs.readFileSync(f, 'utf8')))
 // Some eval tools wrap the reader's JSON string in another JSON string.
-const { meta = {}, nodes } = typeof saved === 'string' ? JSON.parse(saved) : saved
-if (meta.error || !Array.isArray(nodes)) stop(`the reader returned no nodes: ${meta.error || 'unknown format'}`)
+const { meta = {}, nodes: returned } = typeof saved === 'string' ? JSON.parse(saved) : saved
+if (meta.error || !Array.isArray(returned)) stop(`the reader returned no nodes: ${meta.error || 'unknown format'}`)
 if (meta.dropped) console.error(`! the reader dropped ${meta.dropped} nodes, raise maxNodes or rows can be MISSING`)
 
+// The web reader returns its styles flat. Give both readers' nodes one shape.
 const isWeb = meta.channel === 'dom-computed-style'
+const nodes = !isWeb ? returned : returned.filter((n) => n.matches !== 0).map((n) => {
+  const { x, y, width: w, height: h } = n.raw.rect
+  return { ...n, style: n, rect: { x, y, w, h } }
+})
 const box = { width: 'w', height: 'h', x: 'x', y: 'y' }
 
 function categoryOf(key) {
@@ -77,11 +58,15 @@ function comparable(value, category, fontSize) {
     return /^(#|transparent$)/.test(color) ? color : undefined
   }
   if (category === 'fontFamily') return s.split(',')[0].replace(/["']/g, '').toLowerCase()
-  if (/^-?[\d.]+(px)?$/.test(s)) return parseFloat(s)
   if (s === 'normal' && category !== 'lineHeight') return 0
-  if (category === 'letterSpacing' && /^-?[\d.]+(%|em)$/.test(s)) {
-    return figmaLetterSpacingToPx(parseFloat(s) * (s.endsWith('%') ? 1 : 100), fontSize)
+  const [, digits, unit] = /^(-?[\d.]+)(px|em|%)?$/.exec(s) || []
+  if (digits && (category === 'letterSpacing' || category === 'lineHeight')) {
+    // A bare line height below 4 is a multiple such as 1.25, not 1.25px.
+    const isMultiple = unit === 'em' || (!unit && category === 'lineHeight' && digits < 4)
+    const px = digits * (isMultiple ? fontSize : unit === '%' ? fontSize / 100 : 1)
+    return Number.isNaN(px) ? undefined : px
   }
+  if (digits && (!unit || unit === 'px')) return Number(digits)
   return /^-?[\d.]+[a-z]+$|\b(var|calc|clamp|min|max)\(/i.test(s) ? undefined : s
 }
 
@@ -101,20 +86,24 @@ for (const t of targets) {
     stop(`${t.id}: figmaValue ${JSON.stringify(t.figmaValue)} is not resolved. Give px or hex.`)
   }
   if (t.verdict && t.verdict !== 'VARIANT') stop(`${t.id}: verdict ${t.verdict} follows from the measurement. Only VARIANT can be set.`)
+  if (t.knownDrift && tokens[categoryOf(t.key)]?.[t.figmaToken] === undefined) {
+    stop(`${t.id}: knownDrift needs the repo's value, but tokens.json has no ${categoryOf(t.key)} token "${t.figmaToken}"`)
+  }
 }
 
 function findNodes(selector) {
-  if (isWeb) return nodes.filter((n) => n.selector === selector && n.matches !== 0)
-  const parts = [].concat(selector)
+  if (isWeb) return nodes.filter((n) => n.selector === selector)
+  // The same match as `targets` in rn-style-read.js.
   return nodes.filter((n) => {
-    const label = `${n.componentName || ''} ${n.className || ''} ${n.text || ''}`
-    return parts.every((part) => label.includes(part))
+    const label = [n.testID, n.componentName, n.className, n.text].filter(Boolean).join(' ')
+    return [].concat(selector).every((part) => label.includes(part))
   })
 }
 
 function read(node, key) {
-  if (isWeb) return node[key]
-  return box[key] ? node.rect?.[box[key]] : node.style?.[key]
+  if (!box[key]) return node.style?.[key]
+  const px = node.rect?.[box[key]]
+  return px == null ? px : Math.round(px * 100) / 100
 }
 
 function distance(a, b) {
@@ -122,8 +111,7 @@ function distance(a, b) {
   return a === b ? 0 : Infinity
 }
 
-const tokenDrift = new Set()
-const entries = targets.map(({ selector, key, ...t }) => {
+const entries = targets.map(({ selector, key, knownDrift, ...t }) => {
   const category = categoryOf(key)
   const notes = [t.note]
   const row = { ...t, measured: null, measuredToken: null, verdict: 'MISSING' }
@@ -136,38 +124,39 @@ const entries = targets.map(({ selector, key, ...t }) => {
     return done()
   }
   const raw = read(node, key)
-  const fontSize = read(node, 'fontSize')
-  const measured = comparable(raw, category, fontSize)
-  const spec = comparable(t.figmaValue, category, fontSize)
-  if (measured == null || spec == null) {
+  const toComparable = (value) => comparable(value, category, read(node, 'fontSize'))
+  // Both readers return hex. A color they left as text may not be painted at all,
+  // so converting it here could pass a row that shows nothing on screen.
+  const unread = category === 'color' && !/^(#|transparent$)/.test(raw)
+  const measured = unread ? undefined : toComparable(raw)
+  const spec = toComparable(t.figmaValue)
+  if (measured === undefined || spec === undefined) {
     notes.push(`measured ${JSON.stringify(raw)} can't be compared with ${JSON.stringify(t.figmaValue)}`)
     return done()
   }
-  if (isWeb && node.matches > 1) notes.push(`selector matched ${node.matches} elements, the first was read`)
-  if (!isWeb) {
-    const values = new Set(found.map((n) => read(n, key)).filter((v) => v != null))
-    if (values.size > 1) notes.push(`matches have ${values.size} different values, the first was used`)
-  }
+
+  if (node.matches > 1) notes.push(`selector matched ${node.matches} elements, the first was read`)
+  const values = new Set(found.map((n) => read(n, key)).filter((v) => v != null))
+  if (values.size > 1) notes.push(`matches have ${values.size} different values, the first was used`)
   if (key === 'gap') notes.push(node.gapDrift)
 
-  // ±1px for the measured box, which is fractional. Everything else is exact;
-  // 0.005 only absorbs float noise such as 5.6000000000000005.
-  const tolerance = box[key] ? 1 : 0.005
+  // ±1px for the measured box, which is fractional. Everything else is exact: the
+  // 0.006 absorbs float noise and a letter spacing written with two decimals.
+  const exact = 0.006
+  const tolerance = box[key] ? 1 : exact
   const hits = Object.entries(tokens[category] || {})
-    .map(([name, value]) => ({ name, off: distance(measured, comparable(value, category, fontSize)) }))
+    .map(([name, value]) => ({ name, off: distance(measured, toComparable(value)) }))
     .filter((hit) => hit.off <= tolerance)
     .sort((a, b) => a.off - b.off)
   const token = (hits.find((hit) => hit.name === t.figmaToken) || hits[0])?.name
 
-  // The component's job is to use the right token. When the repo's value for that
-  // token differs from Figma's, the repo's value is the one to expect on screen.
-  const own = tokens[category]?.[t.figmaToken]
-  const expected = own === undefined ? spec : comparable(own, category, fontSize)
-  if (distance(expected, spec) > 0.005) {
-    const drift = `${t.figmaToken} is ${own} in the repo, the spec says ${t.figmaValue}`
-    notes.push(drift)
-    tokenDrift.add(drift)
+  // The repo's value for the spec's token can differ from Figma's. On a row that
+  // is marked as known, the repo's value is the one to expect on screen.
+  const repoValue = tokens[category]?.[t.figmaToken]
+  if (repoValue !== undefined && distance(toComparable(repoValue), spec) > exact) {
+    notes.push(`token drift: ${t.figmaToken} is ${repoValue} in the repo and ${t.figmaValue} in the spec`)
   }
+  const expected = knownDrift ? toComparable(repoValue) : spec
 
   row.measured = String(category === 'color' ? measured : raw)
   row.measuredToken = token || null
@@ -175,6 +164,8 @@ const entries = targets.map(({ selector, key, ...t }) => {
   else if (distance(measured, expected) <= tolerance) row.verdict = 'PASS'
   else row.verdict = token ? 'DRIFT' : 'HARDCODED'
 
+  // Right token, wrong value: the component is fine, the token package isn't.
+  if (row.verdict === 'DRIFT' && token === t.figmaToken) row.scope = t.scope || 'theme-level'
   if (row.verdict === 'HARDCODED' && !box[key] && !tokens[category]) notes.push(`tokens.json has no "${category}" group`)
   return done()
 })
@@ -185,4 +176,3 @@ const count = {}
 for (const e of entries) count[e.verdict] = (count[e.verdict] || 0) + 1
 console.error(`${entries.length} rows: ${Object.entries(count).map(([v, n]) => `${n} ${v}`).join(', ')}`)
 for (const e of entries) if (e.verdict === 'MISSING') console.error(`! MISSING ${e.id}: ${e.note}`)
-for (const drift of tokenDrift) console.error(`! token drift, fix it in the token package: ${drift}`)

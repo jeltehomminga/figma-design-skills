@@ -8,17 +8,17 @@ Read this before writing the B6 discrepancy report. It turns a measurement into 
 
 `CTA bg: spec #3366cc, app #3060c0, delta ✗` tells the reader nothing actionable. It doesn't say whether someone typed a hex by hand, reached for the wrong token, or whether the token itself is wrong. Those are three different fixes in three different files — and one of them isn't even in this repo.
 
-So: take the measured value, look it up in your design-token package, and report *which token it is*. Then the row classifies itself.
+So: look the measured value up in your design tokens and report *which token it is*. Then the row classifies itself. [The capture script](#run-the-capture-script) does this for every row.
 
 ## The five verdicts
 
 | Verdict | Meaning | Where the fix lands |
 |---|---|---|
-| **PASS** | The element shows the spec's token, or the spec value when the repo has no such token. | — |
+| **PASS** | Measured value equals the spec value, or the repo's value on a `KNOWN DRIFT` row. | — |
 | **DRIFT** | Measured value resolves to a token, but **not the spec's token**. Name *both*. | The component: it reached for the wrong token. |
 | **HARDCODED** | Measured value resolves to **no token at all**. | The component: a literal was typed in. |
 | **VARIANT** | The rendered element is in a **different state** than the Figma node you're comparing against. | Nothing. Re-pick the node. |
-| **MISSING** | The selector matched nothing. | Your targets — not the app. |
+| **MISSING** | Nothing was compared. The row's `note` says why. | Usually your selector. |
 
 **`DRIFT` names two tokens.** `"Title color: spec text-primary (#1e293b), app resolves to text-secondary (#334155)"`. That's a one-line fix and the reviewer can see it's a fix.
 
@@ -33,7 +33,7 @@ A spec row can read `surface/0 #ffffff` with `bg-surface = #fafafa, KNOWN DRIFT`
 - The app shows `#fafafa` → **PASS**. The component uses the right token. Leave it alone.
 - The app shows `#ffffff` → **not a pass**. Someone typed Figma's value in, and the element won't follow when the token is fixed.
 
-Name the token in the report either way. The fix is in the token package, once, for every app. The capture script works this out from your `tokens.json` and prints each such token on every run.
+Mark such a row with `"knownDrift": true` in `targets.json`. Without the mark, a token whose value differs from the spec comes out as `DRIFT`, `theme-level`: someone changed the token package, or the drift was never logged. Name the token in the report either way. The fix is in the token package, once, for every app.
 
 ## VARIANT-match *before* you call drift
 
@@ -54,15 +54,9 @@ Where does the fix go?
 
 How to tell: read the source. If the property is set nowhere in the component and its ancestors, it came from the theme.
 
-## Disambiguate the token category before reverse-lookup
-
-`16` is a spacing token **and** a fontSize token **and** a border radius. Reverse-lookup on the bare number and you'll match the wrong one, then report a `DRIFT` against a token nobody used.
-
-Pin the category from the *resolved-style key* you read it from — `paddingLeft` → spacing, `fontSize` → fontSize, `borderRadius` → radius — and search only that category. The capture script below does this for you.
-
 ## Run the capture script
 
-[`../scripts/token-drift-capture.js`](../scripts/token-drift-capture.js) does the lookup and the comparison for every row. It needs three files.
+[`../scripts/token-drift-capture.js`](../scripts/token-drift-capture.js) does the lookup and the comparison for every row. It searches one token category per row, picked from the style key, because `16` is a spacing token **and** a font size **and** a radius. It needs three files.
 
 `targets.json`, one entry per spec-table row:
 
@@ -87,10 +81,11 @@ Pin the category from the *resolved-style key* you read it from — `paddingLeft
 }
 ```
 
-- `selector` is the CSS selector you gave the web reader. On React Native it is text to find in the component name, `className` or text content. A list must match all of its parts: `["Card", "bg-primary-500"]`.
+- `selector` is the CSS selector you gave the web reader. On React Native it is text to find in the `testID`, component name, `className` or text content, the same as `targets` in the reader call. A list must match all of its parts: `["Card", "Most popular"]` is that text inside a `Card`, not the card itself.
+- Never select on the class you are checking. When `bg-primary-500` becomes `bg-primary-600`, a selector with that class finds nothing, and the row is `MISSING` instead of `DRIFT`. Use a test id.
 - `key` is the style key to read, spelled as the reader returned it: in React Native `px-4` comes back as `paddingHorizontal`, not as `paddingLeft`. `width`, `height`, `x` and `y` read the measured box on both platforms.
-- `figmaToken` is the token by its name in *your repo*, so it can be compared with the token the script finds. `figmaValue` is Figma's value, also on a `KNOWN DRIFT` row.
-- Set `"verdict": "VARIANT"` on a row whose element is in another state. Every other verdict follows from the measurement.
+- `figmaToken` is the token by its name in *your repo*, so it can be compared with the token the script finds. `figmaValue` is Figma's value in px or hex, also on a `KNOWN DRIFT` row; the script converts a letter spacing or line height in `%` or `em`. A letter spacing without a unit counts as px.
+- Set `"verdict": "VARIANT"` on a row whose element is in another state, and `"knownDrift": true` on a `KNOWN DRIFT` row. Every other verdict follows from the measurement.
 - Add `scope` once you have read the source. It stays with the target for the next run.
 
 `tokens.json`, your repo's tokens, flat per category, in px or hex:
@@ -105,7 +100,7 @@ Pin the category from the *resolved-style key* you read it from — `paddingLeft
 }
 ```
 
-Build it from your theme file or token package, with the values the app really uses: `1rem` is 16 px on the web by default, and 14 in NativeWind. The script stops on `rem`, `var()` or `oklch()`, because a token it can't read would turn rows into a false `HARDCODED`. In the page, `__webStyleReadInternals.normalizeColor("oklch(…)")` gives the hex.
+Build it from your theme file or token package, with the values the app really uses: `1rem` is 16 px on the web by default, and 14 in NativeWind. Letter spacing may be in `em` and line height may be a multiple such as `1.25`. A fully round radius is `9999`. The script stops on `rem`, `var()` or `oklch()`, because a token it can't read would turn rows into a false `HARDCODED`. In the page, `__webStyleReadInternals.normalizeColor("oklch(…)")` gives the hex.
 
 The third file is what the reader returned. Then:
 
@@ -117,11 +112,11 @@ Shadows and gradients are not compared. The web reader returns `boxShadow` and `
 
 ## MISSING is an error, not a pass
 
-If a selector matches nothing, the row is `MISSING`. Never let it fall through as `PASS`, and never let it silently vanish from the report.
+A row is `MISSING` when nothing was compared: the selector matched nothing, the element doesn't set that property, or the value can't be read. The `note` says which. Never let it fall through as `PASS`, and never let it silently vanish from the report.
 
-The specific trap: you rename a class, the row no longer matches, and the drift it used to report is gone from the output. It looks **fixed**, and you close a bug that is still there. The differ lists such a row as `SKIPPED`, never as `FIXED`.
+The specific trap: you rename a class, the row no longer matches, and the drift it used to report is gone from the output. It looks **fixed**, and you close a bug that is still there.
 
-Treat `MISSING` as "retarget your selector and run again." A run with any `MISSING` row has not verified the screen. If you're gating CI, fail the run.
+Read the note, correct the target or the app, and run again. A run with any `MISSING` row has not verified the screen. If you're gating CI, fail the run.
 
 ## The discrepancy report
 
@@ -179,7 +174,7 @@ Then [`../scripts/token-drift-diff.js`](../scripts/token-drift-diff.js) compares
 | **FIXED** | Drift in the baseline, `PASS` now. | `0` |
 | **SKIPPED** | Drift in the baseline that this run didn't compare: not targeted, `MISSING` or `VARIANT`. Not a fix. | `0` |
 | **VARIANT** | Rendered state ≠ the Figma node. Informational — re-pick the node. | `0` |
-| **MISSING** | Targeted, matched nothing. | `3` under `--strict` |
+| **MISSING** | Targeted, nothing compared. | `3` under `--strict` |
 
 Only **NEW** fails the run (and **MISSING** under `--strict`). A `CHANGED` value that is still drift is still pre-existing — it doesn't fail, but it's worth a look.
 

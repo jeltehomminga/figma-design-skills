@@ -18,13 +18,7 @@ function check(label, got, want) {
 }
 
 // normalizeColor — the false-FAIL guard: rgb() and hex are the same value.
-check('rgb spaced -> hex', t.normalizeColor('rgb(51, 102, 204)'), '#3366cc')
-check('rgb tight -> hex', t.normalizeColor('rgb(51,102,204)'), '#3366cc')
-check('fully transparent -> transparent', t.normalizeColor('rgba(0, 0, 0, 0)'), 'transparent')
-check('alpha -> 8-digit hex', t.normalizeColor('rgba(0,0,0,0.5)'), '#00000080')
-check('space/slash syntax', t.normalizeColor('rgba(51 102 204 / 0.5)'), '#3366cc80')
-check('3-digit hex expands', t.normalizeColor('#ABC'), '#aabbcc')
-check('hex lowercased', t.normalizeColor('#3366CC'), '#3366cc')
+// The rgb and hex forms are in rn-style-read.test.js, one table for both readers.
 check('transparent passthrough', t.normalizeColor('transparent'), 'transparent')
 check('named color left raw', t.normalizeColor('currentcolor'), 'currentcolor')
 check('oklch left raw without a browser', t.normalizeColor('oklch(0.6 0.2 260)'), 'oklch(0.6 0.2 260)')
@@ -42,17 +36,7 @@ check('exponent form', t.exactPx('3.35544e+07px'), 33554400)
 check('percent stays text', t.exactPx('50%'), '50%')
 check('two radii stay text', t.exactPx('10px 20px'), '10px 20px')
 check('normal stays text', t.exactPx('normal'), 'normal')
-
-// letterSpacing — "normal" (font decides) is not the same as 0 (explicitly none).
-check('ls normal preserved', t.normalizeLetterSpacing('normal'), 'normal')
-check('ls px', t.normalizeLetterSpacing('-0.36px'), -0.36)
-check('ls zero', t.normalizeLetterSpacing('0px'), 0)
-
-// figmaLetterSpacingToPx — for a spec still in percent: -2 means -0.02em.
-check('figma -2% @ 18px', t.figmaLetterSpacingToPx(-2, 18), -0.36)
-check('figma -2% @ 24px', t.figmaLetterSpacingToPx(-2, 24), -0.48)
-check('figma -2% @ 16px', t.figmaLetterSpacingToPx(-2, 16), -0.32)
-check('figma -1% @ 18px', t.figmaLetterSpacingToPx(-1, 18), -0.18)
+check('negative px', t.exactPx('-0.375px'), -0.375)
 
 // detectGapDrift — the container that spaces with marginTop looks right, measures wrong.
 const drift = t.detectGapDrift({ display: 'flex', gap: 'normal' }, ['8px', '8px'])

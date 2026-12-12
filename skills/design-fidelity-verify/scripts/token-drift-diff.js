@@ -21,10 +21,8 @@
 //   token-drift-diff.js [--strict] <baseline.json> <current.json>
 //
 //   --strict  Fail (exit 3) if the current run has any MISSING entry.
-//             A MISSING row is a selector that matched nothing, for example
-//             because you renamed a class. It verified nothing, and a baseline
-//             with such a row has lost the drift it stood for. Always pass
-//             --strict before you re-baseline.
+//             A MISSING row compared nothing, and its note says why. Always
+//             pass --strict before you re-baseline.
 //
 // Snapshot schema:
 //   { label, route, viewport, figmaFile, capturedFrom, entries: [ {
@@ -87,7 +85,7 @@ let regressions = 0
 for (const id of Object.keys(c)) {
   const ce = c[id]
   if (ce.verdict === 'MISSING') {
-    missing.push(`  ! MISSING ${id}: ${ce.property} — ${ce.note || 'selector matched nothing'}; retarget, do not read as fixed`)
+    missing.push(`  ! MISSING ${id}: ${ce.property} — ${ce.note || 'selector matched nothing'}`)
     continue
   }
   if (ce.verdict === 'VARIANT') {
@@ -108,13 +106,10 @@ for (const id of Object.keys(c)) {
 }
 
 for (const id of Object.keys(b)) {
-  if (!isDrift(b[id])) continue
   const ce = c[id]
-  if (!ce) skipped.push(`  ○ ${id}: ${b[id].property} — in baseline, not re-measured (scoped run?)`)
-  else if (ce.verdict === 'MISSING')
-    skipped.push(`  ○ ${id}: ${b[id].property} — MISSING in current (stale selector / not rendered), NOT a fix`)
-  else if (ce.verdict === 'PASS') fixed.push(`  ✓ FIXED ${id}: ${b[id].property} (${b[id].verdict} → PASS)`)
-  else if (!isDrift(ce)) skipped.push(`  ○ ${id}: ${b[id].property} — ${ce.verdict} in current (not compared with the spec), NOT a fix`)
+  if (!isDrift(b[id]) || isDrift(ce)) continue
+  if (ce?.verdict === 'PASS') fixed.push(`  ✓ FIXED ${id}: ${b[id].property} (${b[id].verdict} → PASS)`)
+  else skipped.push(`  ○ ${id}: ${b[id].property} — ${ce ? `${ce.verdict} in current` : 'not in this run'}, NOT a fix`)
 }
 
 const section = (title, arr) => {
@@ -128,7 +123,7 @@ section('CHANGED (drift value moved):', changed)
 section('FIXED:', fixed)
 section('PERSISTING (pre-existing — not this change):', persisting)
 section('VARIANT (content-state mismatch — re-pick the Figma node):', variants)
-section('MISSING (nothing measured — this run verified less than it looks):', missing)
+section('MISSING (nothing compared — this run verified less than it looks):', missing)
 section('SKIPPED (baseline drift not compared this run):', skipped)
 
 line(

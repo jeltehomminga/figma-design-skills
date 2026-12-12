@@ -30,17 +30,19 @@
  *      MCP eval wrappers (Argent, metro-mcp) marshal only primitives back, so an
  *      object result is silently dropped with no error. (Raw CDP Runtime.evaluate
  *      returns a RemoteObject and doesn't need this — but stringify anyway.)
- *         JSON.stringify(globalThis.__rnStyleRead({ targets: ["rounded-lg",
- *           "text-primary-500"], maxNodes: 250 }))
+ *         JSON.stringify(globalThis.__rnStyleRead({ targets: ["pricing-cta",
+ *           ["Card", "Most popular"]], maxNodes: 250 }))
  *
  * ANDROID
  *   Run `adb -s <serial> reverse tcp:8081 tcp:8081` BEFORE connecting to Metro.
  *   Without it the app has no route to Metro and there is no CDP target at all.
  *
  * OPTIONS  __rnStyleRead(opts)
- *   targets   string[]  match a node when its className | componentName | text
- *                       contains ANY of these substrings. Omit/[] + includeAll
- *                       returns everything (bounded by maxNodes).
+ *   targets   array     match a node when its testID | componentName | className
+ *                       | text contains ANY of these substrings. A list inside
+ *                       it must match ALL of its parts: [["Card", "Buy"], "cta"].
+ *                       Omit/[] + includeAll returns everything (bounded by
+ *                       maxNodes).
  *   includeAll boolean  return every host node (default false unless no targets).
  *   maxNodes  number    hard cap; the count dropped by the cap is reported in
  *                       meta.dropped (never a silent truncation).
@@ -53,9 +55,14 @@
  *
  * OUTPUT  { meta:{ rendererId, rootCount, hostTotal, returned, dropped, measured,
  *                  channel, ts }, nodes:[ { seq, label, tag, hostType,
- *                  componentName, className, classNameHops, style, text, rect } ] }
+ *                  testID, componentName, className, classNameHops, style, text,
+ *                  rect } ] }
  *   - style  = flattened + normalized resolved style (colors -> lowercase hex or
  *              "transparent", fontWeight -> string, "fully round" radius -> 9999).
+ *              A color that stays text (`rgb(0 0 0 / 50%)`, `oklch()`) is one React
+ *              Native doesn't paint, or a named or hsl() color.
+ *   - text   = the node's own text. A container has none, so a target that names
+ *              the text inside it finds the text node. Give a container a testID.
  *   - nodes  = in document order, so the first match is the first on screen.
  *   - rect   = { x, y, w, h } absolute window points (dp on Android), or null.
  *   - ts     = null on purpose. Date.now() is omitted so two reads of the same
@@ -81,7 +88,7 @@
  *   metro-mcp  inspect_at_point { x, y } / inspect_component
  *
  * Run live on the iOS simulator with RN 0.86 (New Architecture), Hermes and
- * NativeWind v5 (release candidate). The same walk ran on iOS and on an Android
+ * NativeWind v5 (release candidate). An earlier version of the walk ran on iOS and on an Android
  * emulator with RN 0.85, without platform-specific changes: `measureInWindow`
  * fires synchronously in-eval on both, and repeated reads of a static screen
  * give the same output.
@@ -125,14 +132,9 @@
     return alpha === "ff" ? hex.slice(0, 7) : hex;
   }
 
-  // "0.5" and "50%" are the same alpha.
-  function alphaByte(text) {
-    var n = parseFloat(text);
-    return hexByte(Math.round((/%$/.test(text) ? n / 100 : n) * 255));
-  }
-
-  // Commas or spaces, alpha as a number or a percent.
-  var rgbPattern = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)$/;
+  // Commas or spaces. A percent alpha must not match: React Native can't parse
+  // `rgb(0 0 0 / 50%)` and paints nothing, so a hex value would be a false PASS.
+  var rgbPattern = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)$/;
 
   // Normalize any RN color value to a lowercase hex string. Handles hex strings
   // (3/4/6/8 digit), rgb()/rgba(), and processColor integers (safety net —
@@ -148,7 +150,7 @@
     if (s[0] === "#") return tidyHex(s);
     var m = s.match(rgbPattern);
     if (!m) return s; // named color or unrecognized — leave as-is
-    return tidyHex("#" + hexByte(m[1]) + hexByte(m[2]) + hexByte(m[3]) + (m[4] ? alphaByte(m[4]) : ""));
+    return tidyHex("#" + hexByte(m[1]) + hexByte(m[2]) + hexByte(m[3]) + (m[4] ? hexByte(Math.round(m[4] * 255)) : ""));
   }
 
   // Recursively flatten a RN style (object | array | nested arrays | false/null),
@@ -281,8 +283,9 @@
     var nodes = [], hostTotal = 0, dropped = 0, seq = 0, chosenRenderer = null;
 
     function matches(label) {
-      for (var t = 0; t < targets.length; t++) if (label.indexOf(targets[t]) !== -1) return true;
-      return false;
+      return targets.some(function (target) {
+        return [].concat(target).every(function (part) { return label.indexOf(part) !== -1; });
+      });
     }
 
     for (var p = 0; p < picks.length; p++) {
@@ -296,7 +299,8 @@
           var cn = ncn ? ncn.className : "";
           var comp = componentName(f);
           var txt = textOf(f);
-          var label = (comp || "") + " " + cn + " " + txt;
+          var testID = f.memoizedProps.testID || null;
+          var label = [testID, comp, cn, txt].filter(Boolean).join(" ");
           var take = includeAll || matches(label);
           if (take) {
             if (nodes.length >= maxNodes) { dropped++; }
@@ -314,6 +318,7 @@
                         (txt ? ' "' + txt.slice(0, 24) + '"' : "")).slice(0, 90),
                 tag: f.tag,
                 hostType: typeof f.type === "string" ? f.type : null,
+                testID: testID,
                 componentName: comp,
                 className: cn || null,
                 classNameHops: ncn ? ncn.hops : null,

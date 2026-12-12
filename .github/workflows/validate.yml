@@ -36,12 +36,4 @@ jobs:
         shell: bash
 
       - name: Test bundled scripts
-        run: |
-          # web-style-read.browser.test.js uses the Chrome on the runner image.
-          fail=0
-          while IFS= read -r f; do
-            echo "→ $f"
-            node "$f" || fail=1
-          done < <(find skills -name '*.test.js')
-          exit $fail
-        shell: bash
+        run: node --test # finds every *.test.js; the browser test uses the runner's Chrome

@@ -12,7 +12,7 @@ This repo ships two composable, tool-agnostic skills for **design-to-code fideli
 ## Core rules (both skills)
 
 - Tokens/variables are the source of truth. **Never measure from a screenshot.**
-- Fidelity means the **right token**, not the literal pixel. So **resolve every measured value back to its named token before labelling a row** — a bare hex/px delta is not a finding. Verdicts: `PASS` · `DRIFT` (name both tokens) · `HARDCODED` (resolves to none) · `VARIANT` (wrong state — re-pick the node) · `MISSING` (selector matched nothing; an error, never a pass).
+- Fidelity means the **right token**, not the literal pixel. So **resolve every measured value back to its named token before labelling a row** — a bare hex/px delta is not a finding. Verdicts: `PASS` · `DRIFT` (name both tokens) · `HARDCODED` (resolves to none) · `VARIANT` (wrong state — re-pick the node) · `MISSING` (nothing was compared; an error, never a pass).
 - Tag each drift `theme-level` (one upstream, cross-app fix) or `component-level` (fix here). Never patch a theme default locally.
 - Reuse existing components before scaffolding new ones.
 - Prove a match by **measuring** rendered values, not glancing; cap the fix loop at ~3 iterations and report residuals honestly.

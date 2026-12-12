@@ -8,6 +8,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const assert = require('node:assert')
+const test = require('node:test')
 const { pathToFileURL } = require('node:url')
 
 const chrome = [
@@ -64,16 +65,7 @@ try {
 const nodes = JSON.parse(Buffer.from(dom.match(/RESULT(.*)END/)[1], 'base64').toString())
 const read = (selector) => nodes.find((n) => n.selector === selector)
 
-let failed = 0
-function check(label, got, want) {
-  try {
-    assert.deepStrictEqual(got, want)
-    console.log(`PASS  ${label}`)
-  } catch (e) {
-    failed++
-    console.log(`FAIL  ${label} — got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
-  }
-}
+const check = (label, got, want) => test(label, () => assert.deepStrictEqual(got, want))
 
 // Tailwind v4's blue-500. Its docs give #2b7fff for the same colour.
 check('oklch -> hex', read('#oklch').backgroundColor, '#2b7fff')
@@ -100,6 +92,3 @@ check('gradient as text', read('#grad').backgroundImage, 'linear-gradient(rgb(25
 check('counts every match', read('.many').matches, 3)
 check('one match', read('#box').matches, 1)
 check('nothing matched', read('#nothing').verdict, 'MISSING')
-
-console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`)
-process.exit(failed === 0 ? 0 : 1)

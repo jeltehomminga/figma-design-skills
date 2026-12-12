@@ -44,7 +44,7 @@ So the numeric pass resolves each measured value **back to a named token** befor
 | `DRIFT` | Resolves to a token, but not the spec's. **Names both.** | The component reached for the wrong token. |
 | `HARDCODED` | Resolves to no token at all. | A literal was typed in. |
 | `VARIANT` | The element is in a different *state* than the Figma node. | Nothing — re-pick the node. Every delta below it is noise. |
-| `MISSING` | The selector matched nothing. | Your targets. This run verified less than it looks. |
+| `MISSING` | Nothing was compared: no match, or a value that can't be read. | Your targets. This run verified less than it looks. |
 
 Each drift is further tagged **theme-level** (one upstream fix, cross-app — never patch it locally) or **component-level**. Details in [`drift-classification.md`](skills/design-fidelity-verify/references/drift-classification.md).
 

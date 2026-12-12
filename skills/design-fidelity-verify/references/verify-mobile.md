@@ -39,7 +39,7 @@ This is the rigor a screenshot can't give you. The **primary** mobile channel is
 
 - resolved **color** (already hex under recent NativeWind), **font** (family / size / weight / letterSpacing), **radius**, **padding / gap / margin**.
 - an **absolute rect** `{x, y, w, h}`.
-- the source `className` and component name, so you can jump to `file:line`.
+- the source `className`, `testID` and component name, so you can jump to `file:line`.
 
 ### Run the bundled reader
 
@@ -50,10 +50,10 @@ This is the rigor a screenshot can't give you. The **primary** mobile channel is
       metro-mcp  evaluate_js       { code:       <contents of the file> }
 
 2. Call it — in a separate eval, and WRAP THE CALL IN JSON.stringify:
-      JSON.stringify(globalThis.__rnStyleRead({ targets: ["rounded-lg", "text-primary-500"], maxNodes: 250 }))
+      JSON.stringify(globalThis.__rnStyleRead({ targets: ["pricing-cta", ["Card", "Most popular"]], maxNodes: 250 }))
 ```
 
-Then **walk every spec-table row** → spec value vs measured value → verdict + delta. Save the returned JSON and let the [capture script](drift-classification.md#run-the-capture-script) name the tokens and the verdicts; a bare hex/px delta is not a finding.
+Then **walk every spec-table row** → spec value vs measured value → verdict + delta. Save the returned JSON and let the [capture script](drift-classification.md#run-the-capture-script) name the tokens and the verdicts; a bare hex/px delta is not a finding. Give the reader the selectors from `targets.json`, and use the two levers below: that file already lists the style keys you compare.
 
 ### Gotchas the reader already handles (and why)
 
@@ -66,17 +66,14 @@ Each of these silently corrupts a hand-rolled walk:
 - **`fontWeight` may be the number `600` or the string `"600"`.** The reader normalizes to a string.
 - **`rounded-full` surfaces as a huge sentinel radius**, not `9999`. Normalized.
 - **The fiber walk includes other mounted tabs.** Disambiguate by text, rect, or route — not by className alone.
+- **React Native doesn't paint every CSS color.** `rgb(51 102 204 / 0.5)` works; with `/ 50%`, or as `oklch()`, the element gets no color at all. The reader leaves such a value as text, and the capture script makes the row `MISSING` with that text in the note. Treat it as a finding. Named and `hsl()` colors also stay text, although those are painted.
 - **Nodes come back in document order**, so the first match is the first on screen.
 - **Multiple devtools renderers** may be registered; the reader picks the app's.
 
 ### Two perf levers
 
 - `measure: false` unless a target actually reads a rect — each returned node otherwise costs a native `measureInWindow`, the dominant cost of a large read.
-- `styleKeys: [...]` trims each node's style to the keys you compare, shrinking the CDP payload and the parse.
-
-### letterSpacing
-
-The spec table has `letterSpacing` in px, and so does the resolved style. Compare them as they are. Only a spec that still has Figma's percent needs converting: `-2%` means `-0.02em`, which at 18px is `-0.36`.
+- `styleKeys: [...]` trims each node's style to the keys you compare, shrinking the CDP payload and the parse. Include `fontSize` when a letter spacing or line height is in `%` or `em`.
 
 ## Android — CDP is the ONLY style source
 
@@ -107,4 +104,4 @@ If the CDP eval channel is unavailable, the **accessibility / view tree** still 
 
 Use the tool's coordinate→source inspector (e.g. `debugger-inspect-element`) to jump from an on-screen discrepancy straight to the `file:line` and component that renders it, instead of hunting through the tree.
 
-**`componentName` is the nearest *named ancestor*, not your file's component.** A `ProductCard` that renders through a shared `Card` wrapper reports `componentName: "Card"`. Key your targets on that, plus a distinctive className, plus a text anchor.
+**`componentName` is the nearest *named ancestor*, not your file's component.** A `ProductCard` that renders through a shared `Card` wrapper reports `componentName: "Card"`. Select on a `testID` when the element has one; a container often needs one, because its node has no text of its own. For a text element, combine the component name with its text. Never use the class you are checking.

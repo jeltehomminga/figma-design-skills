@@ -77,10 +77,8 @@ Read the **actually rendered** values off the live app and compare each against 
 
 - Pull the rendered value with the bundled reader (`scripts/web-style-read.js` or `scripts/rn-style-read.js`).
 - **Check state parity first.** The spec table's first line names the state and mode it was read in. If the on-screen element is in a different state than the Figma node you extracted from, stop — that's a `VARIANT`, and every delta below it is noise. Re-pick the node.
-- **Walk every row** of the spec table: spec value vs measured value → **verdict + delta**.
-- **Let [`scripts/token-drift-capture.js`](scripts/token-drift-capture.js) do the lookup.** It takes the spec rows, your repo's tokens and the reader's output, and gives every row a verdict and the token it resolves to. You check state parity and fill in `scope`. Input files: [`references/drift-classification.md`](references/drift-classification.md#run-the-capture-script).
-- **Resolve the measured value back to a named token before you label the row.** A bare hex/px delta is not a finding — see [`references/drift-classification.md`](references/drift-classification.md) for the five verdicts (`PASS` · `DRIFT` · `HARDCODED` · `VARIANT` · `MISSING`) and where each one's fix lands.
-- **Tolerance:** allow ±1px on the measured box only: width, height, x and y. Those are *fractional* (sub-pixel layout, dpr, dp rounding), so a literal `123.5 === 124` check produces noisy FAILs. Gap, padding, font size, radius, weight and color are declared values and compare exactly: a gap of 7 against 8 is a finding.
+- **Run [`scripts/token-drift-capture.js`](scripts/token-drift-capture.js) over every row of the spec table.** It takes the rows, your repo's tokens and the reader's output, and gives each row a verdict (`PASS` · `DRIFT` · `HARDCODED` · `VARIANT` · `MISSING`) and the token the value resolves to. A bare hex/px delta is not a finding. The input files, the verdicts and where each fix lands are in [`references/drift-classification.md`](references/drift-classification.md). You add the `scope`, from the source.
+- **Tolerance:** allow ±1px on the measured box only: width, height, x and y. Those are *fractional* (sub-pixel layout, dpr, dp rounding), so a literal `123.5 === 124` check produces noisy FAILs. Gap, padding, font size, radius, weight and color are declared values and compare exactly: a gap of 7 against 8 is a finding. The capture script applies this.
 - **Degrade gracefully, don't skip.** If one measurement channel is blocked, fall back to what *is* measurable (bounds/placement/sizing from the element tree) and record the rest as an explicit **residual** — "hex not measured: no JS-eval channel" — rather than silently claiming a full pass.
 
 ### B6. Discrepancy report
@@ -121,7 +119,7 @@ Two different jobs, both worth doing:
 - **Always capture full-res** (web dpr ≥ 2 / mobile `scale: 1.0`). The default is usually too blurry to trust.
 - **Resolve every measured value back to its named token before labelling a row.** Name both tokens on a `DRIFT`; say "resolves to no token" on a `HARDCODED`.
 - **Variant-match before drift.** A state mismatch invalidates every delta downstream of it.
-- **`MISSING` is an error, not a pass.** A selector that matches nothing has verified nothing.
+- **`MISSING` is an error, not a pass.** Nothing was compared, so nothing was verified.
 - **Cap the loop at ~3 iterations** and report residuals honestly rather than thrashing.
 - **Record the navigation as a flow** so each re-verify measures the same screen state.
 

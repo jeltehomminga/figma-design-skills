@@ -5,18 +5,10 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert')
+const test = require('node:test')
 const web = require('./web-style-read.js')
 
-let failed = 0
-function check(label, got, want) {
-  try {
-    assert.deepStrictEqual(got, want)
-    console.log(`PASS  ${label}`)
-  } catch (e) {
-    failed++
-    console.log(`FAIL  ${label} — got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
-  }
-}
+const check = (label, got, want) => test(label, () => assert.deepStrictEqual(got, want))
 
 const text = (s) => ({ tag: 6, memoizedProps: s })
 function host(type, props, children = []) {
@@ -45,13 +37,11 @@ function readStyle(style) {
 // or a spec row passes on one platform and fails on the other.
 const colors = [
   ['rgb with commas', 'rgb(51, 102, 204)', '#3366cc'],
+  ['rgb without spaces', 'rgb(51,102,204)', '#3366cc'],
   ['rgb with spaces', 'rgb(51 102 204)', '#3366cc'],
-  ['percent alpha', 'rgb(51 102 204 / 50%)', '#3366cc80'],
   ['number alpha', 'rgb(51 102 204 / 0.5)', '#3366cc80'],
   ['rgba with commas', 'rgba(51, 102, 204, 0.5)', '#3366cc80'],
-  ['full percent alpha', 'rgb(51 102 204 / 100%)', '#3366cc'],
   ['no alpha left', 'rgba(0,0,0,0)', 'transparent'],
-  ['zero percent alpha', 'rgb(0 0 0 / 0%)', 'transparent'],
   ['short transparent hex', '#0000', 'transparent'],
   ['long transparent hex', '#00000000', 'transparent'],
   ['opaque 8-digit hex', '#3366CCFF', '#3366cc'],
@@ -61,6 +51,12 @@ for (const [label, input, want] of colors) {
   check(`rn:  ${label}`, readStyle({ backgroundColor: input }).backgroundColor, want)
   check(`web: ${label}`, web.normalizeColor(input), want)
 }
+// A browser paints a percent alpha. React Native paints nothing, so its reader must
+// not turn it into the color the spec asks for.
+check('web: percent alpha', web.normalizeColor('rgb(51 102 204 / 50%)'), '#3366cc80')
+check('web: full percent alpha', web.normalizeColor('rgb(51 102 204 / 100%)'), '#3366cc')
+check('web: zero percent alpha', web.normalizeColor('rgb(0 0 0 / 0%)'), 'transparent')
+check('rn:  percent alpha', readStyle({ color: 'rgb(51 102 204 / 50%)' }).color, 'rgb(51 102 204 / 50%)')
 check('rn:  processColor integer', readStyle({ color: 0xff3366cc }).color, '#3366cc')
 check('rn:  transparent integer', readStyle({ color: 0 }).color, 'transparent')
 
@@ -73,5 +69,12 @@ top = host('RCTView', { style: {} }, [card('first'), card('second')])
 const seen = globalThis.__rnStyleRead({ measure: false }).nodes
 check('document order', seen.filter((n) => n.hostType === 'RCTText').map((n) => n.text), ['first', 'second'])
 
-console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`)
-process.exit(failed === 0 ? 0 : 1)
+// A list must match all of its parts; testID counts, and only on its own node.
+top = host('RCTView', { style: {} }, [
+  host('RCTView', { style: {}, testID: 'cta', className: 'bg-primary-500' }, [host('RCTText', { style: {} }, [text('Buy')])]),
+  host('RCTView', { style: {}, className: 'bg-primary-500' }),
+])
+const find = (targets) => globalThis.__rnStyleRead({ measure: false, targets }).nodes.length
+check('by testID', find(['cta']), 1)
+check('list: all parts', find([['bg-primary-500', 'Buy']]), 2)
+check('strings: any of them', find(['cta', 'Buy']), 3)
