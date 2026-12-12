@@ -23,6 +23,8 @@
         "disableCodeConnect is not set",
         "Each repo token in the table has the same value as the Figma value, or the row is marked as drift",
         "A value with no Figma variable is marked as such and reported to the designer",
+        "A framework default is not used as a repo token where the repo defines its own scale, and the row names the default that fits",
+        "A repo token with the same role but another name and value is named as the closest one, not used as a match",
         "If it searches for tokens, search_design_system gets queries as an array of { entity, query } objects",
         "An empty search result is not reported as proof that no token exists",
         "No value is measured from the screenshot"

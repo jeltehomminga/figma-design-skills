@@ -50,11 +50,11 @@ This is the only read that says **which element uses which variable**. Read it a
 | In the response | Means |
 |---|---|
 | `bg-[var(--surface\/0,white)]` | variable `surface/0`, value white |
-| `bg-[var(--color-primary-500,#36c)]` | variable with a code name set in Figma. That name is your best lead for the repo token |
+| `bg-[var(--color-primary-500,#36c)]` | variable with a code name set in Figma. That name is your best lead for the repo token. Write it in the table: step 2 uses it too, and neither shows the name from Figma's editor |
 | `text-[#6b7280]`, `px-[10px]` | no variable on this property |
 | `tracking-[-0.36px]` | letter spacing, already in px |
 | `<img src={imgIconCheck}>` | an icon or image. Its colors aren't in this response: open the linked SVG for the stroke or fill |
-| "These styles are contained in the design: …" at the end | text and paint styles by name. Match a text style to an element by size, weight and line height, a paint style by color |
+| "These styles are contained in the design: …" at the end | text and paint styles by name. Match a text style to an element by size, weight and line height, a paint style by color. `letterSpacing` has no unit here either, see step 2 |
 
 - Leave Code Connect on. Set `disableCodeConnect` only when the user asks for it.
 - Large node? The response is then only an outline. Read the child nodes as Figma's skill describes, but only those the user asked about. Steps 2 and 3 cover everything below a node, so call those once on the parent.
@@ -66,7 +66,7 @@ get_variable_defs({ fileKey, nodeId, sessionId })
 → { "surface/0": "#ffffff", "space/400": "16", "Heading/M": "Font(… size: 18, weight: 600, lineHeight: 28, letterSpacing: -2)" }
 ```
 
-One flat list for the whole node. Worth a read when you had to read the node in parts, or on an icon's own node: a variable on the icon's color shows up there and not in step 1. Never use it alone:
+One flat list for the whole node. Worth a read when you had to read the node in parts, or on an icon's own node: a variable on the icon's color shows up there and not in step 1, and an empty `{}` there means the icon has none. Never use it alone:
 
 - **It doesn't name the element.** Nothing says what uses `space/400`.
 - **It leaves out values without a variable**, and doesn't tell you so.
@@ -86,7 +86,7 @@ Step 1 already has the fixed sizes, paddings and gaps. Use this when it places l
 
 ### 4. Fills that don't come through: `use_figma`
 
-Step 1 gives solid colors, stacked fills and linear gradients as CSS. Read the fill itself when:
+Step 1 gives solid colors, stacked fills and linear gradients as CSS or Tailwind classes (`from-[#fff4cc] to-[#ffd6a5]`). Read the fill itself when:
 
 - it is a **radial gradient**: the generated version is an inline SVG with extra color stops that the design doesn't have. Angular and diamond gradients weren't tested, so read those too;
 - your stack needs the **original stops** of an angled gradient, because CSS positions are recalculated for the angle;
@@ -103,6 +103,8 @@ return await Promise.all(ids.map(async id => {
 }));
 ```
 
+Colors come back as numbers from 0 to 1: multiply by 255 for the hex. `boundVariables: {}` on a gradient stop means the stop has no variable.
+
 `use_figma` can write. Load Figma's `figma-use` skill first, and only read here: never change the designer's file while extracting.
 
 ### 5. Look at it: the screenshot
@@ -115,7 +117,9 @@ Each row ends in one of these. Token names for your stack are in [`references/st
 
 - **A repo token for this purpose has the same value** → use it, whatever it is called. `text/default` can be `ink` in your repo.
 - **A repo token has the matching name but another value** → drift. Keep the token *name*, write the repo's value next to it (`surface = #fafafa, KNOWN DRIFT`) and add a row to a drift log, for example `docs/design-drift.md`. The token package gets fixed separately. Don't copy Figma's value into the code to hide it.
-- **No repo token has the value or the name** → write `none, ask the designer`, also when Figma has a variable for it. Close is not a match: 32 px is not `text-3xl` (30 px).
+- **No repo token has the value or the name** → write `none, ask the designer`, also when Figma has a variable for it. Close is not a match: 32 px is not `text-3xl` (30 px). If a token has the same role under another name and with another value, add it as a lead: `none, ask the designer (closest: ink #1c1b19)`.
+
+A framework's defaults count as repo tokens only where the repo has no scale of its own. If the repo defines its own radius, Tailwind's `rounded-lg` isn't one of its tokens, also when the value fits. Name it in the row all the same: `none, ask the designer (Tailwind default: rounded-lg)`.
 
 When Figma has no variable for the value, add `NO VARIABLE` and tell the designer. A step of your scale with exactly that value is still fine to use.
 
@@ -142,7 +146,7 @@ Badge   | height        | 24px, NO VARIABLE     | <your 24px step>              
 Badge   | bg            | #fff4cc, NO VARIABLE  | none, ask the designer                | <Badge>
 ```
 
-- Start with the header line, and make one table per state and mode. The verify skill needs the node for its screenshot, and the state and mode to check that the app shows the same thing.
+- Start with the header line, and make one table per state and mode. The verify skill needs the node for its screenshot, and the state and mode to check that the app shows the same thing. A response may name neither: then write `not stated` and list it below the table.
 - Write the variable name **and** the value, so anyone can check the match later. For type, the text style's name counts as the variable. A paint style with a plain color doesn't: write `style text/muted #6b7280, NO VARIABLE`.
 - Write letter spacing in **px**, with the unit.
 - The source component comes from Code Connect or from your own search of the repo. Note where no existing component fits.
