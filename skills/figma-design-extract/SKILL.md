@@ -116,7 +116,7 @@ Colors come back as numbers from 0 to 1: multiply by 255 for the hex. `boundVari
 Each row ends in one of these. Token names for your stack are in [`references/stack-mapping.md`](references/stack-mapping.md).
 
 - **A repo token for this purpose has the same value** → use it, whatever it is called. `text/default` can be `ink` in your repo.
-- **A repo token has the matching name but another value** → drift. Keep the token *name*, write the repo's value next to it (`surface = #fafafa, KNOWN DRIFT`) and add a row to a drift log, for example `docs/design-drift.md`. The token package gets fixed separately. Don't copy Figma's value into the code to hide it.
+- **A repo token has the matching name but another value** → drift. Keep the token *name*, write the repo's value next to it (`surface = #fafafa, KNOWN DRIFT`) and add a row to a drift log, for example `docs/design-drift.md`. The token package gets fixed separately. Don't copy Figma's value into the code to hide it. The name matches when only a prefix, a step number or the notation differs, such as `surface/0` and `surface`. `text/muted` and `ink-muted` are different names.
 - **No repo token has the value or the name** → write `none, ask the designer`, also when Figma has a variable for it. Close is not a match: 32 px is not `text-3xl` (30 px). If a token has the same role under another name and with another value, add it as a lead: `none, ask the designer (closest: ink #1c1b19)`.
 
 A framework's defaults count as repo tokens only where the repo has no scale of its own. If the repo defines its own radius, Tailwind's `rounded-lg` isn't one of its tokens, also when the value fits. Name it in the row all the same: `none, ask the designer (Tailwind default: rounded-lg)`.

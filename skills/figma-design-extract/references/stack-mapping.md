@@ -2,7 +2,7 @@
 
 Read this when filling the **repo token / class** column of the design-spec table.
 
-The mechanism is identical everywhere; only the token syntax changes. These are **examples to adapt** — use whatever your repo already uses. The rule that never changes: a value bound to a Figma variable maps to a *named token* in your code, never to a hardcoded literal.
+The mechanism is identical everywhere; only the token syntax changes. These are **examples to adapt** — use whatever your repo already uses. The rule that never changes: a value bound to a Figma variable maps to a *named token* in your code, or to `none`, as step 6 in [`SKILL.md`](../SKILL.md) describes, never to a hardcoded literal.
 
 ## Tailwind / NativeWind (utility classes)
 
