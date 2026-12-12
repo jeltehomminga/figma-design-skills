@@ -50,19 +50,20 @@ function categoryOf(key) {
 
 // A value both sides can be compared in: a number, a hex color or plain text.
 // undefined = it can't be compared as it is.
-function comparable(value, category, fontSize) {
+function comparable(value, category, fontSize, isToken) {
   if (value == null || typeof value === 'object') return undefined
   const s = String(value).trim()
   if (category === 'color') {
-    const color = normalizeColor(value)
+    const color = s === 'none' ? 'transparent' : normalizeColor(value) // svg: no paint
     return /^(#|transparent$)/.test(color) ? color : undefined
   }
   if (category === 'fontFamily') return s.split(',')[0].replace(/["']/g, '').toLowerCase()
+  if (category === 'fontWeight' && /^(normal|bold)$/.test(s)) return s === 'bold' ? 700 : 400
   if (s === 'normal' && category !== 'lineHeight') return 0
   const [, digits, unit] = /^(-?[\d.]+)(px|em|%)?$/.exec(s) || []
   if (digits && (category === 'letterSpacing' || category === 'lineHeight')) {
-    // A bare line height below 4 is a multiple such as 1.25, not 1.25px.
-    const isMultiple = unit === 'em' || (!unit && category === 'lineHeight' && digits < 4)
+    // A token can be a bare multiple such as 1.25. Readers and specs give px.
+    const isMultiple = unit === 'em' || (isToken && !unit && category === 'lineHeight' && digits < 4)
     const px = digits * (isMultiple ? fontSize : unit === '%' ? fontSize / 100 : 1)
     return Number.isNaN(px) ? undefined : px
   }
@@ -72,7 +73,7 @@ function comparable(value, category, fontSize) {
 
 for (const [category, group] of Object.entries(tokens)) {
   for (const [name, value] of Object.entries(group)) {
-    if (comparable(value, category, 16) === undefined) {
+    if (comparable(value, category, 16, true) === undefined) {
       stop(`token ${category}.${name} = ${JSON.stringify(value)} is not resolved. Give px or hex; in the page, __webStyleReadInternals.normalizeColor() turns a color into hex.`)
     }
   }
@@ -114,7 +115,7 @@ function distance(a, b) {
 const entries = targets.map(({ selector, key, knownDrift, ...t }) => {
   const category = categoryOf(key)
   const notes = [t.note]
-  const row = { ...t, measured: null, measuredToken: null, verdict: 'MISSING' }
+  const row = { ...t, measured: null, measuredToken: null, verdict: t.verdict || 'MISSING' }
   const done = () => ({ ...row, note: notes.filter(Boolean).join('; ') || undefined })
 
   const found = findNodes(selector)
@@ -124,12 +125,13 @@ const entries = targets.map(({ selector, key, knownDrift, ...t }) => {
     return done()
   }
   const raw = read(node, key)
-  const toComparable = (value) => comparable(value, category, read(node, 'fontSize'))
+  const fontSize = read(node, 'fontSize')
+  const tokenValue = (name) => comparable(tokens[category]?.[name], category, fontSize, true)
   // Both readers return hex. A color they left as text may not be painted at all,
   // so converting it here could pass a row that shows nothing on screen.
-  const unread = category === 'color' && !/^(#|transparent$)/.test(raw)
-  const measured = unread ? undefined : toComparable(raw)
-  const spec = toComparable(t.figmaValue)
+  const unread = category === 'color' && !/^(#|transparent$|none$)/.test(raw)
+  const measured = unread ? undefined : comparable(raw, category, fontSize)
+  const spec = comparable(t.figmaValue, category, fontSize)
   if (measured === undefined || spec === undefined) {
     notes.push(`measured ${JSON.stringify(raw)} can't be compared with ${JSON.stringify(t.figmaValue)}`)
     return done()
@@ -144,25 +146,27 @@ const entries = targets.map(({ selector, key, knownDrift, ...t }) => {
   // 0.006 absorbs float noise and a letter spacing written with two decimals.
   const exact = 0.006
   const tolerance = box[key] ? 1 : exact
-  const hits = Object.entries(tokens[category] || {})
-    .map(([name, value]) => ({ name, off: distance(measured, toComparable(value)) }))
-    .filter((hit) => hit.off <= tolerance)
+
+  // The repo's value for the spec's token can differ from Figma's. The nearer one
+  // is the one on screen: 1px apart, both are within the tolerance of the box.
+  const repo = tokenValue(t.figmaToken)
+  const drifted = repo !== undefined && distance(repo, spec) > exact
+  const showsRepo = drifted && distance(measured, repo) <= distance(measured, spec)
+  if (drifted) notes.push(`token drift: ${t.figmaToken} is ${tokens[category][t.figmaToken]} in the repo and ${t.figmaValue} in the spec`)
+
+  const hits = Object.keys(tokens[category] || {})
+    .map((name) => ({ name, off: distance(measured, tokenValue(name)) }))
+    .filter((hit) => hit.off <= tolerance && (hit.name !== t.figmaToken || showsRepo || !drifted))
     .sort((a, b) => a.off - b.off)
   const token = (hits.find((hit) => hit.name === t.figmaToken) || hits[0])?.name
 
-  // The repo's value for the spec's token can differ from Figma's. On a row that
-  // is marked as known, the repo's value is the one to expect on screen.
-  const repoValue = tokens[category]?.[t.figmaToken]
-  if (repoValue !== undefined && distance(toComparable(repoValue), spec) > exact) {
-    notes.push(`token drift: ${t.figmaToken} is ${repoValue} in the repo and ${t.figmaValue} in the spec`)
-  }
-  const expected = knownDrift ? toComparable(repoValue) : spec
+  // On a row marked as known, the repo's value is the one to expect. Without the
+  // mark, the repo's value is the finding.
+  const passes = distance(measured, knownDrift ? repo : spec) <= tolerance && (!drifted || showsRepo === Boolean(knownDrift))
 
-  row.measured = String(category === 'color' ? measured : raw)
+  row.measured = String(raw)
   row.measuredToken = token || null
-  if (t.verdict === 'VARIANT') row.verdict = 'VARIANT'
-  else if (distance(measured, expected) <= tolerance) row.verdict = 'PASS'
-  else row.verdict = token ? 'DRIFT' : 'HARDCODED'
+  if (t.verdict !== 'VARIANT') row.verdict = passes ? 'PASS' : token ? 'DRIFT' : 'HARDCODED'
 
   // Right token, wrong value: the component is fine, the token package isn't.
   if (row.verdict === 'DRIFT' && token === t.figmaToken) row.scope = t.scope || 'theme-level'

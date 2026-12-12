@@ -57,6 +57,8 @@ check('DRIFT names the other token', row('backgroundColor', '#3366cc', { backgro
 check('HARDCODED', row('backgroundColor', '#3366cc', { backgroundColor: '#fdfdfd' }), ['HARDCODED', '#fdfdfd', null])
 check('VARIANT comes from the target', row('backgroundColor', '#3366cc', { backgroundColor: '#3060c0' }, { verdict: 'VARIANT' }), ['VARIANT', '#3060c0', 'primary-600'])
 check('MISSING', row('backgroundColor', '#3366cc', { selector: '.other' }), ['MISSING', null, null])
+check('VARIANT without the property', row('opacity', 1, {}, { verdict: 'VARIANT' })[0], 'VARIANT')
+check('VARIANT with a value it cannot read', row('color', '#3366cc', { color: 'hsl(1 2% 3%)' }, { verdict: 'VARIANT' })[0], 'VARIANT')
 check('a color it cannot read is MISSING, not HARDCODED', row('backgroundColor', '#3366cc', { backgroundColor: 'hsl(1 2% 3%)' }), ['MISSING', null, null])
 
 // 16 is a spacing, a radius and a font size. The style key decides which.
@@ -82,6 +84,14 @@ check('multiple for line height', row('lineHeight', 20, { lineHeight: 20 }), ['P
 check('percent spec for line height', row('lineHeight', '150%', { lineHeight: 24 }), ['PASS', '24', 'leading-6'])
 check('percent spec for letter spacing', row('letterSpacing', '-2.5%'), ['PASS', '-0.4', 'tracking-tight'])
 
+// Only a token can be a bare multiple. Readers and specs give px.
+check('2px line height for 32px', row('lineHeight', 32, { lineHeight: 2 })[0], 'HARDCODED')
+check('32px line height for 2px', row('lineHeight', 2, { lineHeight: 32 })[0], 'HARDCODED')
+check('weight keywords', [row('fontWeight', 400, { fontWeight: 'normal' }), row('fontWeight', 'bold', { fontWeight: '700' })[0]], [['PASS', 'normal', 'font-normal'], 'PASS'])
+// `none` is how an svg says there is no paint.
+check('fill none', row('fill', 'none', { fill: 'none' })[0], 'PASS')
+check('fill none for a color', row('fill', '#3366cc', { fill: 'none' }), ['HARDCODED', 'none', null])
+
 // Computed font-family is the whole stack; a spec names one font.
 check('font family', row('fontFamily', 'Inter', { fontFamily: '"Inter", sans-serif' })[0], 'PASS')
 check('other font family', row('fontFamily', 'Inter', { fontFamily: 'Arial, Inter' })[0], 'HARDCODED')
@@ -97,6 +107,16 @@ check('known drift, Figma value typed in', brand('#445566', true).verdict, 'HARD
 check('known drift, other token', brand('#3366cc', true).verdict, 'DRIFT')
 // Without the mark it is a finding: a token package that changed must not pass.
 check('unmarked token drift', [brand('#112233').verdict, brand('#112233').scope], ['DRIFT', 'theme-level'])
+// The same inside the ±1px of the box: the nearer value is the one on screen.
+const tall = (height, knownDrift) => {
+  const e = capture([target('height', 48, { figmaToken: 'h-12', knownDrift })], web({ height }), { spacing: { 'h-12': 47 } }).snapshot.entries[0]
+  return [e.verdict, e.measuredToken, e.scope]
+}
+check('box: unmarked token drift of 1px', tall(47), ['DRIFT', 'h-12', 'theme-level'])
+check('box: known drift of 1px', tall(47.2, true), ['PASS', 'h-12', undefined])
+check('box: known drift, Figma value typed in', tall(48, true), ['HARDCODED', null, undefined])
+check('box: Figma value on screen', tall(48), ['PASS', null, undefined])
+
 const many = capture([target('gap', 7)], web({ matches: 3 })).snapshot.entries[0]
 check('says when a selector matched more', /3 elements/.test(many.note), true)
 
