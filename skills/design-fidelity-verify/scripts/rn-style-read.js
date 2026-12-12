@@ -54,8 +54,9 @@
  * OUTPUT  { meta:{ rendererId, rootCount, hostTotal, returned, dropped, measured,
  *                  channel, ts }, nodes:[ { seq, label, tag, hostType,
  *                  componentName, className, classNameHops, style, text, rect } ] }
- *   - style  = flattened + normalized resolved style (colors -> lowercase hex,
- *              fontWeight -> string, "fully round" borderRadius -> 9999).
+ *   - style  = flattened + normalized resolved style (colors -> lowercase hex or
+ *              "transparent", fontWeight -> string, "fully round" radius -> 9999).
+ *   - nodes  = in document order, so the first match is the first on screen.
  *   - rect   = { x, y, w, h } absolute window points (dp on Android), or null.
  *   - ts     = null on purpose. Date.now() is omitted so two reads of the same
  *              screen are byte-comparable; stamp it from the caller if you need it.
@@ -115,6 +116,23 @@
     return s.length === 1 ? "0" + s : s;
   }
 
+  // "#abc" -> "#aabbcc"; no alpha left -> "transparent"; full alpha is dropped.
+  function tidyHex(hex) {
+    if (hex.length < 6) hex = hex.replace(/[0-9a-f]/g, "$&$&");
+    var alpha = hex.slice(7);
+    if (alpha === "00") return "transparent";
+    return alpha === "ff" ? hex.slice(0, 7) : hex;
+  }
+
+  // "0.5" and "50%" are the same alpha.
+  function alphaByte(text) {
+    var n = parseFloat(text);
+    return hexByte(Math.round((/%$/.test(text) ? n / 100 : n) * 255));
+  }
+
+  // Commas or spaces, alpha as a number or a percent.
+  var rgbPattern = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)$/;
+
   // Normalize any RN color value to a lowercase hex string. Handles hex strings
   // (3/4/6/8 digit), rgb()/rgba(), and processColor integers (safety net —
   // NativeWind emits hex strings, but a theme hook or processColor can yield ints).
@@ -122,27 +140,14 @@
     if (v == null) return v;
     if (typeof v === "number") {
       var a = (v >>> 24) & 0xff, r = (v >>> 16) & 0xff, g = (v >>> 8) & 0xff, b = v & 0xff;
-      return "#" + hexByte(r) + hexByte(g) + hexByte(b) + (a < 255 ? hexByte(a) : "");
+      return tidyHex("#" + hexByte(r) + hexByte(g) + hexByte(b) + hexByte(a));
     }
     if (typeof v !== "string") return v; // PlatformColor / OpaqueColorValue object — leave raw
     var s = v.trim().toLowerCase();
-    if (s[0] === "#") {
-      if (s.length === 4) return "#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
-      if (s.length === 5) return "#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3] + s[4] + s[4];
-      return s;
-    }
-    var m = s.match(/^rgba?\(([^)]+)\)$/);
-    if (m) {
-      var p = m[1].split(",").map(function (x) { return x.trim(); });
-      var r2 = parseInt(p[0], 10), g2 = parseInt(p[1], 10), b2 = parseInt(p[2], 10);
-      var hex = "#" + hexByte(r2) + hexByte(g2) + hexByte(b2);
-      if (p.length === 4) {
-        var af = parseFloat(p[3]);
-        if (af < 1) hex += hexByte(Math.round(af * 255));
-      }
-      return hex;
-    }
-    return s; // named color or unrecognized — leave as-is
+    if (s[0] === "#") return tidyHex(s);
+    var m = s.match(rgbPattern);
+    if (!m) return s; // named color or unrecognized — leave as-is
+    return tidyHex("#" + hexByte(m[1]) + hexByte(m[2]) + hexByte(m[3]) + (m[4] ? alphaByte(m[4]) : ""));
   }
 
   // Recursively flatten a RN style (object | array | nested arrays | false/null),
@@ -318,8 +323,9 @@
             }
           }
         }
-        if (f.child) stack.push(f.child);
+        // Sibling first, so the child is popped next and nodes come out in document order.
         if (f.sibling) stack.push(f.sibling);
+        if (f.child) stack.push(f.child);
       }
       if (localHosts > 0 && chosenRenderer == null) chosenRenderer = picks[p].rendererId;
     }
