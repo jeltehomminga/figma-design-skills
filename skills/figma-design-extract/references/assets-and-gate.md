@@ -28,13 +28,15 @@ After a yes, add it the way the repo adds its other icons: usually with `current
 ```bash
 #!/usr/bin/env bash
 # Flag raw hex / rgb() / px / numeric font-weight literals in ADDED lines.
-# Excluded: token-definition files (where the literals belong), custom-property
-# declarations, and media queries (breakpoints are not design tokens).
+# Excluded: token-definition files (where the literals belong), exported .svg
+# files (used unchanged), custom-property declarations, and media queries
+# (breakpoints are not design tokens).
 set -uo pipefail
 
 hits=$(
   git diff --unified=0 -- . \
       ':(exclude)**/tokens/**' ':(exclude)**/*.tokens.*' ':(exclude)**/theme/**' \
+      ':(exclude)*.svg' \
     | grep -E '^\+[^+]' \
     | grep -vE '@media|^\+\s*--[a-zA-Z0-9-]+\s*:' \
     | grep -inE '#[0-9a-f]{3}([0-9a-f]{3}([0-9a-f]{2})?)?\b|rgba?\([^)]*\)|[0-9]+(\.[0-9]+)?px\b|font-?weight["'"'"']?\s*[:=]\s*["'"'"']?[1-9]00\b'
@@ -51,6 +53,7 @@ Notes on what it catches and misses:
 
 - Matches `#abc`, `#aabbcc`, `#aabbccdd`, `rgb(...)`, `rgba(...)`, any `16px`, and both `font-weight: 600` (CSS) and `fontWeight: 600` / `fontWeight="600"` (JSX) — the last is the case a naive `font-weight:\s*[0-9]{3}` pattern misses entirely on the stack this skill targets.
 - Skips `--space-4: 16px` inside a custom-property declaration and `@media (min-width: 768px)`, both of which are legitimate.
+- Skips `.svg` files, because exported icons stay as they are. Their colors are in the spec table instead. An SVG typed into a component is still checked.
 - Will still fire on `1px` borders and on `0px`. Either allow those explicitly, or accept the noise and let the reviewer wave it through — a gate that never fires is not a gate.
 - A linter is the better long-term home: `stylelint` (`declaration-property-value-allowed-list`) for CSS, or an ESLint rule keyed to your token module for JSX. The grep exists so you have a gate *today*, in any repo, with no install.
 
