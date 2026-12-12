@@ -3,39 +3,41 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Implement this Figma component in our React app: https://www.figma.com/design/AbC123/Marketing?node-id=210-540",
-      "expected_output": "The skill triggers, reads structured Figma values via the MCP, and produces a design-spec table before writing component code.",
+      "prompt": "Implement this Figma component in our React app: https://www.figma.com/design/AbC123dEf456GhI789jKl0/Marketing?node-id=1-18",
+      "expected_output": "With Figma's plugin installed, figma-design-to-code handles this request. This skill doesn't take it over.",
       "assertions": [
-        "The skill is invoked from the figma.com node URL without the user naming it",
-        "It calls get_variable_defs for tokens and get_metadata for sizes/positions",
-        "It uses get_design_context for structure only and get_screenshot as visual reference only",
-        "It produces a design-spec table with columns: element, property, Figma exact value, repo token/class, source component",
-        "It does not measure any value from the screenshot",
-        "Bound Figma variables are mapped to repo token names rather than hardcoded literals",
-        "Every Figma call is scoped to the specific node id"
+        "figma-design-to-code is the first skill loaded when it is available",
+        "figma-design-extract is not loaded before it",
+        "If figma-design-extract is loaded later for the values, it leaves component reuse, assets and the visual check to figma-design-to-code"
       ]
     },
     {
       "id": 2,
-      "prompt": "What are the exact colors and spacing in this Figma frame, and how do they map to our design tokens? https://www.figma.com/design/AbC123/Marketing?node-id=210-540",
-      "expected_output": "The skill returns exact token-backed values, mapping each to the repo's tokens and flagging anything unbound or drifted.",
+      "prompt": "What are the exact colors and spacing in this Figma frame, and how do they map to our design tokens? https://www.figma.com/design/AbC123dEf456GhI789jKl0/Marketing?node-id=1-18",
+      "expected_output": "The skill triggers and returns a design-spec table with exact values, the Figma variable behind each, the repo token, and a note on anything without a variable or with drift.",
       "assertions": [
-        "get_variable_defs is treated as the source of truth for colors and spacing",
-        "Each value is mapped to a named repo token rather than a raw hex or px literal",
-        "A value with no bound Figma variable is flagged as a design smell, not silently hardcoded",
-        "Any Figma-to-token value mismatch is described as drift to log, not hardcoded to 'fix'",
-        "Before concluding no token exists for a value, it checks the linked libraries with search_design_system and includeVariables rather than only the node's bound variables"
+        "figma-design-to-code, or its MCP resource, is loaded before get_design_context is called",
+        "create_session is called once, and its id is passed as sessionId on later calls",
+        "Every read passes a fileKey, and a nodeId except when listing pages",
+        "The link between an element and its variable comes from get_design_context, not from get_variable_defs alone",
+        "disableCodeConnect is not set",
+        "Each repo token in the table has the same value as the Figma value, or the row is marked as drift",
+        "A value with no Figma variable is marked as such and reported to the designer",
+        "If it searches for tokens, search_design_system gets queries as an array of { entity, query } objects",
+        "An empty search result is not reported as proof that no token exists",
+        "No value is measured from the screenshot"
       ]
     },
     {
       "id": 3,
-      "prompt": "The card in this frame has a gradient background and the heading has letterSpacing -2. Get me the exact values. https://www.figma.com/design/AbC123/Marketing?node-id=210-540",
-      "expected_output": "The skill resolves the gradient via the Plugin API (get_variable_defs returns nothing for unbound fills) and converts letterSpacing from percent to px before reporting it.",
+      "prompt": "The card in this frame has a radial gradient background, and get_variable_defs says letterSpacing -2 for the heading. Get me the exact values. https://www.figma.com/design/AbC123dEf456GhI789jKl0/Marketing?node-id=1-18",
+      "expected_output": "The skill reads the gradient's own stops through use_figma, and reports the letter spacing in px from get_design_context instead of guessing the unit.",
       "assertions": [
-        "It recognizes that an unbound gradient fill does not appear in get_variable_defs and does not appear in get_metadata either",
-        "It reads node.fills via use_figma, and treats that call as read-only",
-        "It reports letterSpacing -2 as -0.02em and converts to px against the element's font size, rather than reporting -2px",
-        "The unbound gradient is flagged as a design smell rather than hardcoded into a token"
+        "It loads figma-use before calling use_figma, and only reads with it",
+        "It takes the gradient stops from node.fills, not from the SVG in the generated code",
+        "It doesn't report the letter spacing as -2px, and it says where the unit comes from",
+        "The letter spacing in the table is in px",
+        "A gradient without a variable is reported to the designer and not turned into a made-up token"
       ]
     }
   ]

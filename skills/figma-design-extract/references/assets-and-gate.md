@@ -4,13 +4,20 @@ Read this when the node contains icons or illustrations to export, or when you'r
 
 ## Assets
 
-Pull icons and images out of the node with `download_assets` (Figma MCP) rather than exporting by hand — it takes the same `nodeId` you've been using and writes the files locally.
+**Default: use the files from `get_design_context`, unchanged.** Its response has a link for every icon and image. The links are temporary (7 days in December 2026), so download each file into the repo and point the code at the local copy. Figma's `figma-design-to-code` skill says not to edit, redraw or inline these files, and to keep the `width` and `height` on the SVG. Follow that.
 
-Then, before committing:
+**Use `download_assets` only when the user asks for something that response doesn't have:** a render of the whole node, or another format or scale.
 
-- **Optimize.** Run SVGs through SVGO. Never commit a raw editor export — they carry editor metadata, absolute ids, and often a `<style>` block that leaks into the page.
-- **Ensure an explicit `viewBox`.** Without it the SVG can't scale, and a `width`/`height` pair alone will fight your layout.
-- **Strip hardcoded fills** from icons meant to inherit color. An icon with `fill="#333"` baked in cannot take your theme's token, and will silently fail dark mode. Replace with `fill="currentColor"`.
+```
+download_assets({ fileKey, nodeId, sessionId })
+→ { export: { url, format, … }, rawImages: […], svgAssets: [{ url, format, … }] }
+```
+
+It returns temporary links, not files. Download them right away.
+
+**A one-color icon that should follow a theme token is a question first.** The file has the color typed in (`stroke="#3366CC"`), so it can't change with the theme or in dark mode. Give that color its own row in the spec table. If the repo already has the same icon, use that one. If not, keep the file as it is and ask whether the icon should follow the token.
+
+After a yes, add it the way the repo adds its other icons: usually with `currentColor` in the file and the token on the parent, and through SVGO if the repo does that. Keep the `viewBox`. Only that yes overrides Figma's rule against editing the file.
 
 ## Enforce it — a no-raw-values gate
 
@@ -21,13 +28,15 @@ Then, before committing:
 ```bash
 #!/usr/bin/env bash
 # Flag raw hex / rgb() / px / numeric font-weight literals in ADDED lines.
-# Excluded: token-definition files (where the literals belong), custom-property
-# declarations, and media queries (breakpoints are not design tokens).
+# Excluded: token-definition files (where the literals belong), exported .svg
+# files (used unchanged), custom-property declarations, and media queries
+# (breakpoints are not design tokens).
 set -uo pipefail
 
 hits=$(
   git diff --unified=0 -- . \
       ':(exclude)**/tokens/**' ':(exclude)**/*.tokens.*' ':(exclude)**/theme/**' \
+      ':(exclude)*.svg' \
     | grep -E '^\+[^+]' \
     | grep -vE '@media|^\+\s*--[a-zA-Z0-9-]+\s*:' \
     | grep -inE '#[0-9a-f]{3}([0-9a-f]{3}([0-9a-f]{2})?)?\b|rgba?\([^)]*\)|[0-9]+(\.[0-9]+)?px\b|font-?weight["'"'"']?\s*[:=]\s*["'"'"']?[1-9]00\b'
@@ -44,14 +53,8 @@ Notes on what it catches and misses:
 
 - Matches `#abc`, `#aabbcc`, `#aabbccdd`, `rgb(...)`, `rgba(...)`, any `16px`, and both `font-weight: 600` (CSS) and `fontWeight: 600` / `fontWeight="600"` (JSX) — the last is the case a naive `font-weight:\s*[0-9]{3}` pattern misses entirely on the stack this skill targets.
 - Skips `--space-4: 16px` inside a custom-property declaration and `@media (min-width: 768px)`, both of which are legitimate.
+- Skips `.svg` files, because exported icons stay as they are. Their colors are in the spec table instead. An SVG typed into a component is still checked.
 - Will still fire on `1px` borders and on `0px`. Either allow those explicitly, or accept the noise and let the reviewer wave it through — a gate that never fires is not a gate.
 - A linter is the better long-term home: `stylelint` (`declaration-property-value-allowed-list`) for CSS, or an ESLint rule keyed to your token module for JSX. The grep exists so you have a gate *today*, in any repo, with no install.
 
-## How this pairs with the drift log
-
-Two different findings, two different fixes:
-
-- A **bound** Figma value whose token resolves differently in your repo → **drift**. Log it; keep using the token *name*. Fix the token package separately.
-- An **unbound** raw literal in your diff → tokenize it, or flag the missing Figma variable to the designer.
-
-Never "fix" the first by hardcoding the Figma value. That converts a one-line package fix into permanent, invisible debt.
+For each hit, use the token from that value's row in the spec table. No row, or no token in it? Go back to step 6 of [`SKILL.md`](../SKILL.md).
